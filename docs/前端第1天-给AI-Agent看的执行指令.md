@@ -31,6 +31,8 @@ GitHub：仅由后端负责人阶段性备份，远程名通常为 github
 前端默认只读：backend/**、sql/**、docs/**
 ```
 
+仓库已预先提交 `frontend/.gitkeep`，它只用于让 Git 保留前端目录。前端工程尚未初始化时，你可以删除且只能删除这个占位文件，然后把 Vue 工程创建在 `frontend/`。严禁在仓库根目录创建 `src/`、`package.json`、`node_modules/`、`vite.config.*` 或任何前端页面。
+
 在任何写入前，必须先运行并向用户摘要报告：
 
 ```powershell
@@ -61,7 +63,7 @@ git merge origin/master
 
 编码过程中必须遵守：
 
-1. 只修改 `frontend/**`；允许在 `frontend/README.md` 写运行说明。
+1. 只修改 `frontend/**`；允许删除初始化占位文件 `frontend/.gitkeep`，并在 `frontend/README.md` 写运行说明。
 2. `backend/**`、`sql/**` 和仓库根配置默认只读。发现后端问题时记录并通知后端成员，不越权修复。
 3. 不执行 `git add .`，不暂存无关文件。
 4. 不执行 `git push --force`、`git reset --hard`、`git clean -fd`、删除分支或重写公共历史。
@@ -120,7 +122,13 @@ git push
 3. 你不会修改的范围（后端、数据库、真实支付）；
 4. 你需要的环境：Node.js `^20.19.0` 或 `>=22.12.0`、npm。
 
-若 `restaurant-management` 不存在，可以创建该目录及其 `frontend` 子目录；若 `frontend` 已存在，先检查 `package.json`，不得重复初始化或覆盖既有实现。
+正常情况下仓库根目录 `restaurant-management` 和预留的 `frontend` 已经存在。若找不到仓库根目录，停止并请用户重新克隆正确仓库，不得在当前未知目录另建同名项目。
+
+检查 `frontend` 时按下面规则处理：
+
+1. 若其中只有 `.gitkeep`，使用补丁删除这个准确文件，再执行首次 Vue 初始化。
+2. 若存在 `package.json`，说明前端工程已经初始化；读取现有结构并继续开发，不得再次运行脚手架覆盖它。
+3. 若存在其他文件但没有 `package.json`，先列出文件并询问用户，不得直接清空目录。
 
 若 Node/npm 不可用，停止在环境检查阶段，说明具体命令输出并请求用户先安装；不要尝试以下载脚本、系统级安装或替代包管理器绕过问题。
 
@@ -129,6 +137,7 @@ git push
 新建项目时使用官方 Vue 脚手架：
 
 ```powershell
+Remove-Item -LiteralPath "frontend\.gitkeep" -ErrorAction SilentlyContinue
 npm create vue@latest frontend
 ```
 

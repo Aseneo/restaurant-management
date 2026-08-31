@@ -17,7 +17,7 @@
 ```text
 restaurant-management/
 ├── backend/    Java Spring Boot 后端；前端成员不要修改
-├── frontend/   Vue 前端；第 1 天由 Agent 创建，之后只在这里写前端
+├── frontend/   已用 .gitkeep 预留；第 1 天由 Agent 在此创建 Vue 工程
 ├── docs/       任务清单、设计说明和系统图
 ├── sql/        数据库初始化脚本；前端成员不要修改
 └── README.md   当前入口说明
@@ -35,5 +35,6 @@ restaurant-management/
 - Gitee 是日常主仓库，GitHub 只作可选备份，ZIP 只作应急传递。
 - 稳定分支是 `master`，前端工作分支是 `frontend-dev`。
 - 前端只提交 `frontend/**`；不要修改或提交本机数据库密码。
+- Agent 初始化 Vue 前只能删除 `frontend/.gitkeep`；不得在仓库根目录或 `backend` 中生成前端文件。
 - 禁止提交 `node_modules`、`dist`、`target`、`.idea`、`.env` 和 `application-local.yml`。
 - 遇到 Git 冲突时停止操作并发送完整报错，不执行强制推送或硬重置。
