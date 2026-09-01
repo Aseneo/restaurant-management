@@ -1,42 +1,77 @@
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import {
-  dishCategories,
-  dishes,
-  formatAmount,
-} from '../mock/restaurantData'
+import { formatAmount } from '../mock/restaurantData'
+import { createDish, getCategories, getDishes, updateDish } from '../api/basicData'
 
-// 菜品列表（本地 Mock，可被新增/编辑修改）
-const dishList = ref([...dishes])
+// 菜品管理页职责：从后端读取分类和菜品，支持搜索、新增、编辑。
+// 不负责：分类维护、删除菜品、结账订单（属于后续日程）。
+// 页面状态分三种：loading 加载中 / error 请求失败 / 正常展示，失败时不回退 Mock。
 
-// 关键词即时搜索
-const keyword = ref('')
+// ---- 列表数据（全部来自后端）----
+const dishList = ref([])
+const categoryList = ref([])
+const listLoading = ref(false)
+const listError = ref('')
 
-const filteredDishes = computed(() => {
-  const text = keyword.value.trim()
-  if (!text) return dishList.value
-  return dishList.value.filter((dish) => dish.name.includes(text))
-})
+// 搜索：只在按回车或点击查询时才请求后端，避免每敲一个字就发一次请求
+const keywordInput = ref('')
+const activeKeyword = ref('')
 
-function categoryName(categoryId) {
-  const category = dishCategories.find((item) => item.id === categoryId)
-  return category ? category.name : '未分类'
-}
-
+// 菜品行的分类名直接用后端返回的 categoryName，不再前端自己根据 id 换算
 function statusLabel(status) {
   return status === 'ON_SALE' ? '在售' : '已停售'
 }
 
+/** 从后端加载菜品（可带关键字），成功填表，失败记录错误信息供页面展示 */
+async function loadDishes() {
+  listLoading.value = true
+  listError.value = ''
+  try {
+    dishList.value = await getDishes({ keyword: activeKeyword.value })
+  } catch (error) {
+    // 展示真实错误（如“无法连接后端”），不用旧数据或 Mock 掩盖
+    dishList.value = []
+    listError.value = error.message
+    ElMessage.error(error.message)
+  } finally {
+    listLoading.value = false
+  }
+}
+
+/** 分类一般不变，只在页面首次打开时读取一次 */
+async function loadCategories() {
+  try {
+    categoryList.value = await getCategories()
+  } catch (error) {
+    ElMessage.error(`分类加载失败：${error.message}`)
+  }
+}
+
+// 点击查询按钮或按回车：把输入框的值定为真正生效的关键字并重新请求
+function handleSearch() {
+  activeKeyword.value = keywordInput.value.trim()
+  loadDishes()
+}
+
+// 页面首次打开：分类和菜品并行加载，缩短等待时间
+onMounted(() => {
+  loadCategories()
+  loadDishes()
+})
+
 // ---- 新增 / 编辑弹窗 ----
 const dialogVisible = ref(false)
 const editingDishId = ref(null)
+const saveLoading = ref(false) // 保存请求进行中时禁用保存按钮，防止重复提交
 
+// 表单字段与接口合同一致：价格字段是 salePrice（第 1 天的 Mock 叫 price，已统一改名）
 const emptyForm = {
   name: '',
-  categoryId: 1,
-  price: 0,
+  categoryId: null,
+  salePrice: null,
   status: 'ON_SALE',
+  description: '',
 }
 
 const dishForm = reactive({ ...emptyForm })
@@ -56,44 +91,57 @@ function openEditDialog(dish) {
   Object.assign(dishForm, {
     name: dish.name,
     categoryId: dish.categoryId,
-    price: dish.price,
+    salePrice: dish.salePrice,
     status: dish.status,
+    description: dish.description || '',
   })
   dialogVisible.value = true
 }
 
-function handleSave() {
+/**
+ * 保存前按清单要求做基本校验；通过后调用 POST 或 PUT。
+ * 保存失败时保留弹窗和用户输入，把后端错误展示出来；成功后关闭弹窗并刷新列表。
+ */
+async function handleSave() {
   if (!dishForm.name.trim()) {
     ElMessage.warning('请输入菜品名称')
     return
   }
-  if (dishForm.price <= 0) {
+  if (!dishForm.categoryId) {
+    ElMessage.warning('请选择分类')
+    return
+  }
+  if (!dishForm.salePrice || dishForm.salePrice <= 0) {
     ElMessage.warning('售价必须大于 0')
     return
   }
-  if (editingDishId.value === null) {
-    const newId = Math.max(...dishList.value.map((dish) => dish.id)) + 1
-    dishList.value.push({
-      id: newId,
+
+  saveLoading.value = true
+  try {
+    // 发送给后端的数据只包含合同字段
+    const payload = {
       name: dishForm.name.trim(),
       categoryId: dishForm.categoryId,
-      price: Number(dishForm.price),
+      salePrice: dishForm.salePrice,
       status: dishForm.status,
-    })
-    ElMessage.success('新增成功（仅保存到本地模拟数据）')
-  } else {
-    const target = dishList.value.find((dish) => dish.id === editingDishId.value)
-    if (target) {
-      Object.assign(target, {
-        name: dishForm.name.trim(),
-        categoryId: dishForm.categoryId,
-        price: Number(dishForm.price),
-        status: dishForm.status,
-      })
+      description: dishForm.description.trim(),
     }
-    ElMessage.success('保存成功（仅更新本地模拟数据）')
+    if (editingDishId.value === null) {
+      await createDish(payload)
+      ElMessage.success('新增成功')
+    } else {
+      await updateDish(editingDishId.value, payload)
+      ElMessage.success('保存成功')
+    }
+    dialogVisible.value = false
+    // 重新查询列表，保证看到的是数据库里的最新数据
+    await loadDishes()
+  } catch (error) {
+    // 不关闭弹窗，用户可以修改后重试
+    ElMessage.error(error.message)
+  } finally {
+    saveLoading.value = false
   }
-  dialogVisible.value = false
 }
 </script>
 
@@ -104,23 +152,41 @@ function handleSave() {
         <span class="card-title">菜品管理</span>
         <div class="toolbar-right">
           <el-input
-            v-model="keyword"
+            v-model="keywordInput"
             placeholder="按菜名搜索，例如：鸡"
             clearable
             class="search-input"
+            @keyup.enter="handleSearch"
+            @clear="handleSearch"
           />
-          <el-button type="primary" @click="openCreateDialog">新增菜品</el-button>
+          <el-button type="primary" @click="handleSearch">查询</el-button>
+          <el-button @click="openCreateDialog">新增菜品</el-button>
         </div>
       </div>
     </template>
 
-    <el-table :data="filteredDishes" border stripe>
+    <!-- 首次加载中 -->
+    <div v-if="listLoading" v-loading="true" class="loading-block" />
+
+    <!-- 请求失败：明确展示错误，绝不回退到 Mock 数据 -->
+    <el-alert
+      v-else-if="listError"
+      :title="listError"
+      type="error"
+      :closable="false"
+      show-icon
+    >
+      <el-button size="small" type="primary" @click="loadDishes">重新加载</el-button>
+    </el-alert>
+
+    <!-- 空数据提示 -->
+    <el-empty v-else-if="dishList.length === 0" description="没有找到菜品" :image-size="80" />
+
+    <el-table v-else :data="dishList" border stripe>
       <el-table-column prop="name" label="名称" min-width="140" />
-      <el-table-column label="分类" width="100">
-        <template #default="{ row }">{{ categoryName(row.categoryId) }}</template>
-      </el-table-column>
+      <el-table-column prop="categoryName" label="分类" width="100" />
       <el-table-column label="售价（元）" width="120">
-        <template #default="{ row }">￥{{ formatAmount(row.price) }}</template>
+        <template #default="{ row }">￥{{ formatAmount(row.salePrice) }}</template>
       </el-table-column>
       <el-table-column label="状态" width="100">
         <template #default="{ row }">
@@ -145,9 +211,9 @@ function handleSave() {
         <el-input v-model="dishForm.name" placeholder="例如：宫保鸡丁" />
       </el-form-item>
       <el-form-item label="分类">
-        <el-select v-model="dishForm.categoryId" style="width: 100%">
+        <el-select v-model="dishForm.categoryId" placeholder="请选择分类" style="width: 100%">
           <el-option
-            v-for="category in dishCategories"
+            v-for="category in categoryList"
             :key="category.id"
             :label="category.name"
             :value="category.id"
@@ -155,7 +221,7 @@ function handleSave() {
         </el-select>
       </el-form-item>
       <el-form-item label="售价（元）">
-        <el-input-number v-model="dishForm.price" :min="0" :precision="2" :step="1" />
+        <el-input-number v-model="dishForm.salePrice" :min="0" :precision="2" :step="1" />
       </el-form-item>
       <el-form-item label="状态">
         <el-radio-group v-model="dishForm.status">
@@ -163,10 +229,14 @@ function handleSave() {
           <el-radio value="OFF_SALE">停售</el-radio>
         </el-radio-group>
       </el-form-item>
+      <el-form-item label="说明">
+        <el-input v-model="dishForm.description" placeholder="选填" />
+      </el-form-item>
     </el-form>
     <template #footer>
       <el-button @click="dialogVisible = false">取消</el-button>
-      <el-button type="primary" @click="handleSave">保存</el-button>
+      <!-- 请求期间禁用保存按钮，避免重复提交 -->
+      <el-button type="primary" :loading="saveLoading" @click="handleSave">保存</el-button>
     </template>
   </el-dialog>
 </template>
@@ -189,5 +259,9 @@ function handleSave() {
 
 .search-input {
   width: 220px;
+}
+
+.loading-block {
+  height: 200px;
 }
 </style>
