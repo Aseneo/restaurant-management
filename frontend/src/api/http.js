@@ -32,11 +32,16 @@ export async function request(url, options = {}) {
     if (!response.ok || !result || result.code !== 200) {
       // Vite 代理转发失败（后端没启动）时响应体不是 JSON 且状态码为 5xx，
       // 按“连不上后端”提示；其余情况展示后端 message 或 HTTP 状态码
-      if (!result && response.status >= 500) {
-        throw new Error('无法连接后端，请确认后端已启动')
-      }
-      // 优先展示后端给出的 message，让用户看到真实失败原因
-      throw new Error(result?.message || `请求失败（HTTP ${response.status}）`)
+      const error = new Error(
+        !result && response.status >= 500
+          ? '无法连接后端，请确认后端已启动'
+          : result?.message || `请求失败（HTTP ${response.status}）`,
+      )
+      // 附带 HTTP 状态码和业务码，方便调用方区分场景
+      // （例如恢复订单时 404 代表 ID 已失效，应清除本地保存的 ID）
+      error.status = response.status
+      error.businessCode = result?.code
+      throw error
     }
     return result.data
   } catch (error) {
