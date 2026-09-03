@@ -10,6 +10,9 @@ const menuItems = [
   { path: '/dashboard', label: '首页', icon: 'Odometer' },
   { path: '/cashier', label: '收银点单', icon: 'Dish' },
   { path: '/dishes', label: '菜品管理', icon: 'Food' },
+  // 第 4 天新增的两个查询类菜单
+  { path: '/orders', label: '订单记录', icon: 'Tickets' },
+  { path: '/business', label: '经营管理', icon: 'TrendCharts' },
 ]
 </script>
 

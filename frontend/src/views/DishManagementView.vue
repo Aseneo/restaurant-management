@@ -1,11 +1,11 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatAmount } from '../mock/restaurantData'
-import { createDish, getCategories, getDishes, updateDish } from '../api/basicData'
+import { createDish, deleteDish, getCategories, getDishes, updateDish } from '../api/basicData'
 
-// 菜品管理页职责：从后端读取分类和菜品，支持搜索、新增、编辑。
-// 不负责：分类维护、删除菜品、结账订单（属于后续日程）。
+// 菜品管理页职责：从后端读取分类和菜品，支持搜索、新增、编辑、删除。
+// 不负责：分类维护、结账订单。
 // 页面状态分三种：loading 加载中 / error 请求失败 / 正常展示，失败时不回退 Mock。
 
 // ---- 列表数据（全部来自后端）----
@@ -52,6 +52,39 @@ async function loadCategories() {
 function handleSearch() {
   activeKeyword.value = keywordInput.value.trim()
   loadDishes()
+}
+
+// ---- 删除菜品（第 4 天新增）----
+// 正在删除的菜品 id：只禁用当前行的删除按钮，其他行照常可操作
+const deletingDishId = ref(null)
+
+/**
+ * 点击“删除”后的完整流程：
+ * 1. 二次确认（提示菜名，并说明历史订单快照不受影响）；
+ * 2. 确认后调用 DELETE 接口；
+ * 3. 成功后重新请求菜品列表（绝不用 splice 从本地数组删除伪装成功）；
+ * 4. 失败展示后端 message，保留当前列表。
+ */
+async function handleDeleteDish(dish) {
+  const confirmed = await ElMessageBox.confirm(
+    `确认删除菜品「${dish.name}」吗？删除后不可恢复；历史订单中保存的是下单时的快照，不会被删除。`,
+    '删除菜品确认',
+    { confirmButtonText: '删除', cancelButtonText: '取消', type: 'warning' },
+  ).catch(() => null)
+  if (!confirmed) return
+
+  deletingDishId.value = dish.id
+  try {
+    await deleteDish(dish.id)
+    ElMessage.success(`已删除「${dish.name}」`)
+    // 删除后重新查询列表，保证看到的是数据库里的最新数据
+    await loadDishes()
+  } catch (error) {
+    // 例如菜品仍在进行中的订单里被后端拒绝时，会展示后端给出的原因
+    ElMessage.error(error.message)
+  } finally {
+    deletingDishId.value = null
+  }
 }
 
 // 页面首次打开：分类和菜品并行加载，缩短等待时间
@@ -195,10 +228,21 @@ async function handleSave() {
           </el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="100" fixed="right">
+      <el-table-column label="操作" width="140" fixed="right">
         <template #default="{ row }">
           <el-button size="small" type="primary" text @click="openEditDialog(row)">
             编辑
+          </el-button>
+          <!-- 删除请求进行中只禁用当前行按钮（deletingDishId 精确匹配） -->
+          <el-button
+            size="small"
+            type="danger"
+            text
+            :loading="deletingDishId === row.id"
+            :disabled="deletingDishId !== null && deletingDishId !== row.id"
+            @click="handleDeleteDish(row)"
+          >
+            删除
           </el-button>
         </template>
       </el-table-column>

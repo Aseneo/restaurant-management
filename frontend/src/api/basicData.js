@@ -46,3 +46,13 @@ export function updateDish(id, data) {
 export function getTables() {
   return request('/api/v1/tables')
 }
+
+/**
+ * 删除菜品（第 4 天新增，接口合同见 docs/前端第4天文档第 5.1 节）。
+ * 只从菜单里删除菜品；历史订单里保存的是下单时的快照，不受影响。
+ * 成功后 data 可能为 null，调用方必须重新请求菜品列表，不能只删本地数组。
+ * @param {number} id 菜品 id（来自列表接口）
+ */
+export function deleteDish(id) {
+  return request(`/api/v1/dishes/${id}`, { method: 'DELETE' })
+}
