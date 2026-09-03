@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatAmount } from '../utils/format'
+import { BUILT_IN_DISH_IMAGES, resolveDishImage } from '../utils/dishImage'
 import { createDish, deleteDish, getCategories, getDishes, updateDish } from '../api/basicData'
 
 // 菜品管理页职责：从后端读取分类和菜品，支持搜索、新增、编辑、删除。
@@ -98,13 +99,16 @@ const dialogVisible = ref(false)
 const editingDishId = ref(null)
 const saveLoading = ref(false) // 保存请求进行中时禁用保存按钮，防止重复提交
 
-// 表单字段与接口合同一致：价格字段是 salePrice（第 1 天的 Mock 叫 price，已统一改名）
+// 表单字段与接口合同一致：价格字段是 salePrice（第 1 天的 Mock 叫 price，已统一改名）。
+// 追加开发新增：imageUrl（内置素材选择结果）、recommended（店长推荐开关）。
 const emptyForm = {
   name: '',
   categoryId: null,
   salePrice: null,
   status: 'ON_SALE',
   description: '',
+  imageUrl: '',
+  recommended: false,
 }
 
 const dishForm = reactive({ ...emptyForm })
@@ -127,9 +131,17 @@ function openEditDialog(dish) {
     salePrice: dish.salePrice,
     status: dish.status,
     description: dish.description || '',
+    imageUrl: dish.imageUrl || '',
+    recommended: dish.recommended === true,
   })
   dialogVisible.value = true
 }
+
+// 弹窗内图片预览：跟随 imageUrl 选择实时变化（空值回退默认图）
+const previewImage = computed(() => resolveDishImage(dishForm.imageUrl))
+
+// 图片加载失败时在预览区显示占位文字（素材文件可能尚未放入 public/dishes/）
+const previewBroken = ref(false)
 
 /**
  * 保存前按清单要求做基本校验；通过后调用 POST 或 PUT。
@@ -151,13 +163,15 @@ async function handleSave() {
 
   saveLoading.value = true
   try {
-    // 发送给后端的数据只包含合同字段
+    // 发送给后端的数据只包含合同字段（含追加开发新增的 imageUrl / recommended）
     const payload = {
       name: dishForm.name.trim(),
       categoryId: dishForm.categoryId,
       salePrice: dishForm.salePrice,
       status: dishForm.status,
       description: dishForm.description.trim(),
+      imageUrl: dishForm.imageUrl || '',
+      recommended: dishForm.recommended === true,
     }
     if (editingDishId.value === null) {
       await createDish(payload)
@@ -216,12 +230,35 @@ async function handleSave() {
     <el-empty v-else-if="dishList.length === 0" description="没有找到菜品" :image-size="80" />
 
     <el-table v-else :data="dishList" border stripe>
-      <el-table-column prop="name" label="名称" min-width="140" />
-      <el-table-column prop="categoryName" label="分类" width="100" />
-      <el-table-column label="售价（元）" width="120">
+      <el-table-column label="图片" width="72">
+        <template #default="{ row }">
+          <el-image
+            :src="resolveDishImage(row.imageUrl)"
+            fit="cover"
+            class="table-thumb"
+            :preview-src-list="[resolveDishImage(row.imageUrl)]"
+            preview-teleported
+          >
+            <!-- 素材文件缺失时显示占位图标，不出现破图 -->
+            <template #error>
+              <div class="thumb-fallback">无图</div>
+            </template>
+          </el-image>
+        </template>
+      </el-table-column>
+      <el-table-column prop="name" label="名称" min-width="130" />
+      <el-table-column prop="categoryName" label="分类" width="90" />
+      <el-table-column label="售价（元）" width="110">
         <template #default="{ row }">￥{{ formatAmount(row.salePrice) }}</template>
       </el-table-column>
-      <el-table-column label="状态" width="100">
+      <el-table-column label="推荐" width="70">
+        <template #default="{ row }">
+          <!-- 推荐来自后端 recommended 字段，不由前端判断销量 -->
+          <el-tag v-if="row.recommended" type="warning" size="small">推荐</el-tag>
+          <span v-else>-</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="状态" width="90">
         <template #default="{ row }">
           <el-tag :type="row.status === 'ON_SALE' ? 'success' : 'info'">
             {{ statusLabel(row.status) }}
@@ -273,6 +310,35 @@ async function handleSave() {
           <el-radio value="OFF_SALE">停售</el-radio>
         </el-radio-group>
       </el-form-item>
+      <el-form-item label="图片">
+        <!-- 内置素材选择（不做文件上传）：选项来自 utils/dishImage.js 的素材清单 -->
+        <el-select v-model="dishForm.imageUrl" placeholder="选择内置菜品图片" clearable style="width: 100%">
+          <el-option
+            v-for="image in BUILT_IN_DISH_IMAGES"
+            :key="image.file"
+            :label="image.label"
+            :value="image.file === 'default-dish.webp' ? '' : `/dishes/${image.file}`"
+          />
+        </el-select>
+      </el-form-item>
+      <el-form-item label="图片预览">
+        <el-image
+          v-if="!previewBroken"
+          :src="previewImage"
+          fit="cover"
+          class="form-preview"
+          @error="previewBroken = true"
+        >
+          <template #error>
+            <div class="thumb-fallback">素材未就绪</div>
+          </template>
+        </el-image>
+        <div v-else class="form-preview thumb-fallback">素材未就绪</div>
+      </el-form-item>
+      <el-form-item label="店长推荐">
+        <!-- recommended 字段交给后端保存；点餐页的推荐区据此展示 -->
+        <el-switch v-model="dishForm.recommended" active-text="推荐" inactive-text="不推荐" />
+      </el-form-item>
       <el-form-item label="说明">
         <el-input v-model="dishForm.description" placeholder="选填" />
       </el-form-item>
@@ -307,5 +373,36 @@ async function handleSave() {
 
 .loading-block {
   height: 200px;
+}
+
+.table-thumb {
+  width: 48px;
+  height: 36px;
+  border-radius: 4px;
+  display: block;
+}
+
+.thumb-fallback {
+  width: 48px;
+  height: 36px;
+  border-radius: 4px;
+  background: #f5f7fa;
+  color: #c0c4cc;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.form-preview {
+  width: 160px;
+  height: 120px;
+  border-radius: 6px;
+  display: block;
+}
+
+.form-preview.thumb-fallback {
+  width: 160px;
+  height: 120px;
 }
 </style>

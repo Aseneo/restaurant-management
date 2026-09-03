@@ -42,9 +42,36 @@ export function updateDish(id, data) {
   return request(`/api/v1/dishes/${id}`, { method: 'PUT', body: data })
 }
 
-/** 查询全部餐桌：用于收银页餐桌区域 */
-export function getTables() {
-  return request('/api/v1/tables')
+/**
+ * 查询餐桌列表（追加开发扩展：支持 includeDisabled 参数）。
+ * 顾客点餐/收银页不传参数，后端默认只返回启用的餐桌；
+ * 管理员桌台管理页传 includeDisabled=true 才能看到停用餐桌。
+ * 餐桌新增字段：area（区域）、enabled（是否启用）。
+ * @param {object} [options] { includeDisabled } 是否包含停用餐桌
+ */
+export function getTables(options = {}) {
+  const params = new URLSearchParams()
+  if (options.includeDisabled) params.append('includeDisabled', 'true')
+
+  const query = params.toString()
+  return request(query ? `/api/v1/tables?${query}` : '/api/v1/tables')
+}
+
+/**
+ * 新增餐桌（追加开发新增，仅管理员）。
+ * @param {object} data { tableNo, capacity, area }
+ */
+export function createTable(data) {
+  return request('/api/v1/tables', { method: 'POST', body: data })
+}
+
+/**
+ * 编辑餐桌（桌号、容量、区域；启用/停用也走本接口）。
+ * @param {number} id 餐桌 id
+ * @param {object} data { tableNo, capacity, area, enabled }
+ */
+export function updateTable(id, data) {
+  return request(`/api/v1/tables/${id}`, { method: 'PUT', body: data })
 }
 
 /**

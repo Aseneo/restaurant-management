@@ -20,3 +20,19 @@ export function daysAgo(n) {
   date.setDate(date.getDate() - n)
   return formatDate(date)
 }
+
+/**
+ * 支付方式的界面文案（追加开发新增）。
+ * 微信/支付宝是模拟支付，必须带“（模拟）”字样，不能暗示接入了真实支付平台
+ * （docs/前端追加开发文档第 7.3 节）。月度汇总和支付构成两个页都用这个映射，
+ * 未知方式原样返回后端枚举值，不在前端编造新名称。
+ * @param {string} method 后端支付方式枚举值
+ */
+export function paymentMethodLabel(method) {
+  const labels = {
+    CASH: '现金',
+    WECHAT_SIMULATED: '微信（模拟）',
+    ALIPAY_SIMULATED: '支付宝（模拟）',
+  }
+  return labels[method] || method
+}
