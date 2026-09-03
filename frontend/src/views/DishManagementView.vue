@@ -139,7 +139,6 @@ function openEditDialog(dish) {
 
 // 弹窗内图片预览：跟随 imageUrl 选择实时变化（空值回退默认图）
 const previewImage = computed(() => resolveDishImage(dishForm.imageUrl))
-
 // 图片加载失败时在预览区显示占位文字（素材文件可能尚未放入 public/dishes/）
 const previewBroken = ref(false)
 
@@ -233,10 +232,10 @@ async function handleSave() {
       <el-table-column label="图片" width="72">
         <template #default="{ row }">
           <el-image
-            :src="resolveDishImage(row.imageUrl)"
+            :src="resolveDishImage(row.imageUrl, row.name)"
             fit="cover"
             class="table-thumb"
-            :preview-src-list="[resolveDishImage(row.imageUrl)]"
+            :preview-src-list="[resolveDishImage(row.imageUrl, row.name)]"
             preview-teleported
           >
             <!-- 素材文件缺失时显示占位图标，不出现破图 -->
