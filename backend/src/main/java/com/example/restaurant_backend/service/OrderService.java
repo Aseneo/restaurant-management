@@ -4,6 +4,7 @@ import com.example.restaurant_backend.dto.CheckoutRequest;
 import com.example.restaurant_backend.dto.OpenOrderRequest;
 import com.example.restaurant_backend.dto.OrderItemRequest;
 import com.example.restaurant_backend.dto.OrderResponse;
+import com.example.restaurant_backend.dto.OrderSummaryResponse;
 import com.example.restaurant_backend.dto.VoidOrderRequest;
 import com.example.restaurant_backend.entity.AccountEntry;
 import com.example.restaurant_backend.entity.AccountEntryType;
@@ -20,6 +21,7 @@ import com.example.restaurant_backend.entity.SalesOrderItem;
 import com.example.restaurant_backend.entity.TableStatus;
 import com.example.restaurant_backend.exception.ResourceNotFoundException;
 import com.example.restaurant_backend.repository.AccountEntryRepository;
+import com.example.restaurant_backend.repository.DailySettlementRepository;
 import com.example.restaurant_backend.repository.DiningTableRepository;
 import com.example.restaurant_backend.repository.DishRepository;
 import com.example.restaurant_backend.repository.PaymentRecordRepository;
@@ -58,6 +60,8 @@ public class OrderService {
     private final SalesOrderItemRepository salesOrderItemRepository;
     private final PaymentRecordRepository paymentRecordRepository;
     private final AccountEntryRepository accountEntryRepository;
+    /** 日结记录：结账前检查"当天已经日结则拒绝结账"，保证日结结果不被后续结账破坏。 */
+    private final DailySettlementRepository dailySettlementRepository;
     private final DiningTableRepository diningTableRepository;
     /** 菜品数据访问：点菜时读取在售菜品并快照菜名与单价，保证金额可信。 */
     private final DishRepository dishRepository;
@@ -69,12 +73,14 @@ public class OrderService {
                         SalesOrderItemRepository salesOrderItemRepository,
                         PaymentRecordRepository paymentRecordRepository,
                         AccountEntryRepository accountEntryRepository,
+                        DailySettlementRepository dailySettlementRepository,
                         DiningTableRepository diningTableRepository,
                         DishRepository dishRepository) {
         this.salesOrderRepository = salesOrderRepository;
         this.salesOrderItemRepository = salesOrderItemRepository;
         this.paymentRecordRepository = paymentRecordRepository;
         this.accountEntryRepository = accountEntryRepository;
+        this.dailySettlementRepository = dailySettlementRepository;
         this.diningTableRepository = diningTableRepository;
         this.dishRepository = dishRepository;
     }
@@ -237,6 +243,12 @@ public class OrderService {
     public OrderResponse checkout(Long orderId, CheckoutRequest request) {
         SalesOrder order = salesOrderRepository.findById(orderId)
                 .orElseThrow(() -> new ResourceNotFoundException("订单不存在：" + orderId));
+        // 日结关账保护（文档 §4.4）：当天已经日结后不能再结账到该营业日，否则日结结果立刻失效。
+        // 判断必须放在结账事务内做——前端隐藏按钮只是交互提示，不能替代业务保护；
+        // 且结账生成的支付记录/收入账目 business_date=当天，若日结之后落单，日结的金额就对不上了。
+        if (dailySettlementRepository.existsByBusinessDate(LocalDate.now())) {
+            throw new IllegalArgumentException("今天已经日结，不能再结账");
+        }
         if (order.getStatus() != OrderStatus.OPEN) {
             throw new IllegalArgumentException("订单 " + order.getOrderNo() + " 已" + statusText(order.getStatus()) + "，不能再次结账");
         }
@@ -433,6 +445,60 @@ public class OrderService {
         SalesOrder order = salesOrderRepository.findByTableIdAndStatus(tableId, OrderStatus.OPEN)
                 .orElseThrow(() -> new ResourceNotFoundException("该餐桌当前没有未结账订单"));
         return buildFullResponse(order);
+    }
+
+    /**
+     * 历史订单条件查询（第4天文档 §4.2）：
+     * 1. 五个参数均可省略，省略即不按该条件过滤；
+     * 2. 状态只允许 OPEN/PAID/VOIDED（Controller 层枚举转换失败自动返回 400）;
+     * 3. 日期格式固定 yyyy-MM-dd，按订单 openedAt 的"自然日"筛选，开始与结束日期都包含当天；
+     * 4. 开始日期晚于结束日期直接返回 400——参数传反会让任何日期范围都查不到数据，
+     *    必须由后端主动拒绝而不是返回误导性的空列表；
+     * 5. 结果按 openedAt 倒序（最新订单在前），不做分页（当前数据量小，合同明确不分页）。
+     * 组装说明：项目数据量小，允许逐项组装 DTO——按 tableId 补桌号、按 orderId 补支付方式与状态，
+     * 不去重写实体关联（文档 §6.2 明确允许，避免为省少量查询引入 JPA 关联嵌套导致序列化问题）。
+     */
+    @Transactional(readOnly = true)
+    public List<OrderSummaryResponse> listOrders(String orderNo, OrderStatus status, Long tableId,
+                                                 LocalDate startDate, LocalDate endDate) {
+        if (startDate != null && endDate != null && startDate.isAfter(endDate)) {
+            throw new IllegalArgumentException("开始日期不能晚于结束日期");
+        }
+        // 关键换算：结束日期用 plusDays(1) 求"次日 00:00"，形成 [开始日 00:00, 结束日次日 00:00) 半开区间。
+        // 如果直接把结束日期当当天 00:00 比较，结束日当天中午之后结账的订单全部漏查（常见错误 §12）。
+        LocalDateTime startAt = startDate == null ? null : startDate.atStartOfDay();
+        LocalDateTime endBefore = endDate == null ? null : endDate.plusDays(1).atStartOfDay();
+        return salesOrderRepository.search(orderNo, status, tableId, startAt, endBefore).stream()
+                .map(this::toSummaryResponse)
+                .toList();
+    }
+
+    /**
+     * 组装历史订单列表项：从订单实体复制字段，再按需补查桌号和支付记录。
+     * 说明：OPEN/VOIDED 订单没有支付记录，paymentMethod/paymentStatus 为 null；
+     * 桌号补查失败按 null 处理而不是中断整组查询（脏数据防御，正常数据不会发生）。
+     */
+    private OrderSummaryResponse toSummaryResponse(SalesOrder order) {
+        String tableNo = diningTableRepository.findById(order.getTableId())
+                .map(DiningTable::getTableNo)
+                .orElse(null);
+        PaymentRecord payment = paymentRecordRepository.findByOrderId(order.getId()).orElse(null);
+        return new OrderSummaryResponse(
+                order.getId(),
+                order.getOrderNo(),
+                order.getTableId(),
+                tableNo,
+                order.getStatus(),
+                order.getOriginalAmount(),
+                order.getDiscountAmount(),
+                order.getReceivableAmount(),
+                order.getPaidAmount(),
+                order.getOpenedAt(),
+                order.getPaidAt(),
+                order.getVoidedAt(),
+                payment == null ? null : payment.getPaymentMethod(),
+                payment == null ? null : payment.getPaymentStatus()
+        );
     }
 
     /**

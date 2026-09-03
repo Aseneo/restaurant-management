@@ -106,6 +106,24 @@ public class BasicDataService {
     }
 
     /**
+     * 删除菜品（从 dish 表移除，收银菜单不再出现）。
+     * 规则（第4天文档 §4.1）：
+     * 1. 菜品不存在时抛 ResourceNotFoundException（404）；
+     * 2. 删除只作用于 dish 表，绝不触碰 sales_order_item：
+     *    历史订单明细保存着 dishId/dishNameSnapshot/unitPrice 快照，删除菜谱后
+     *    历史订单仍按快照展示与结算（报表统计同样用快照），不能级联删除明细；
+     * 3. 已加入 OPEN 订单的明细仍然保留，可凭快照继续结账，删除只影响"后续新增明细"。
+     * 安全说明：SalesOrderItem 只保存 dishId 数值、没有配置指向 Dish 的 JPA 关联，
+     * Hibernate 删除菜品不会触发级联；SQL 层也没有外键约束，因此删除不会失败。
+     */
+    @Transactional
+    public void deleteDish(Long id) {
+        dishRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("菜品不存在：" + id));
+        dishRepository.deleteById(id);
+    }
+
+    /**
      * 查询所有餐桌，按桌号升序。
      * 说明：餐桌字段与接口合同完全一致（id、tableNo、capacity、status），
      * 文档未单独定义餐桌 DTO，因此直接返回实体。
