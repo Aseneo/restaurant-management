@@ -19,6 +19,19 @@ const props = defineProps({
 const chartRef = ref(null)
 let chart = null // ECharts 实例存在普通变量里即可，不需要响应式
 
+/**
+ * 销毁当前实例。
+ * 必须在数据清空时调用：空数据时模板的 v-if 会把图表容器从 DOM 中移除，
+ * 如果旧实例仍绑定在被移除的节点上，数据恢复后 setOption 会画在“看不见”的旧画布上，
+ * 页面表现为图表空白（这就是验收发现的边界问题）。
+ */
+function disposeChart() {
+  if (chart) {
+    chart.dispose()
+    chart = null
+  }
+}
+
 /** 根据后端 records 组装图表配置；每次数据变化都会重新调用 */
 function buildOption(records) {
   return {
@@ -55,6 +68,10 @@ function buildOption(records) {
 /** 首次渲染：容器已在 DOM 中（v-if 保证有数据时才显示），初始化并填充数据 */
 async function renderChart() {
   if (!chartRef.value) return
+  // 双保险：实例存在但绑定的是已被 v-if 移除的旧节点时，先销毁再重建
+  if (chart && chart.getDom() !== chartRef.value) {
+    disposeChart()
+  }
   if (!chart) {
     chart = echarts.init(chartRef.value)
   }
@@ -68,9 +85,9 @@ watch(
     if (records.length > 0) {
       await nextTick()
       renderChart()
-    } else if (chart) {
-      // 数据被清空（如筛选失败重置）时清空画布，不留旧图形
-      chart.clear()
+    } else {
+      // 数据被清空（如筛选失败）时销毁实例，让 v-if 移除容器后不留悬空绑定
+      disposeChart()
     }
   },
 )
@@ -90,8 +107,7 @@ function handleResize() {
 onBeforeUnmount(() => {
   // 卸载前必须移除监听并销毁实例，否则切换页面后会残留监听和内存
   window.removeEventListener('resize', handleResize)
-  chart?.dispose()
-  chart = null
+  disposeChart()
 })
 </script>
 

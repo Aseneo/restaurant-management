@@ -18,6 +18,19 @@ const props = defineProps({
 const chartRef = ref(null)
 let chart = null
 
+/**
+ * 销毁当前实例。
+ * 必须在数据清空时调用：空数据时模板的 v-if 会把图表容器从 DOM 中移除，
+ * 如果旧实例仍绑定在被移除的节点上，数据恢复后 setOption 会画在“看不见”的旧画布上，
+ * 页面表现为图表空白（这就是验收发现的边界问题）。
+ */
+function disposeChart() {
+  if (chart) {
+    chart.dispose()
+    chart = null
+  }
+}
+
 /** 根据后端排行数据组装横向柱状图配置 */
 function buildOption(dishes) {
   return {
@@ -59,6 +72,10 @@ function buildOption(dishes) {
 /** 首次渲染：初始化实例并填充数据（容器由 v-if 保证存在） */
 async function renderChart() {
   if (!chartRef.value) return
+  // 双保险：实例存在但绑定的是已被 v-if 移除的旧节点时，先销毁再重建
+  if (chart && chart.getDom() !== chartRef.value) {
+    disposeChart()
+  }
   if (!chart) {
     chart = echarts.init(chartRef.value)
   }
@@ -72,8 +89,9 @@ watch(
     if (dishes.length > 0) {
       await nextTick()
       renderChart()
-    } else if (chart) {
-      chart.clear()
+    } else {
+      // 数据被清空（如筛选失败）时销毁实例，让 v-if 移除容器后不留悬空绑定
+      disposeChart()
     }
   },
 )
@@ -91,8 +109,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('resize', handleResize)
-  chart?.dispose()
-  chart = null
+  disposeChart()
 })
 </script>
 
