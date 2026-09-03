@@ -6,8 +6,16 @@
 //      POST /api/v1/orders/submit 一次性创建 OPEN 订单并把餐桌设为就餐中；
 //   3. 推荐和销量必须来自后端（recommended / recentSalesQuantity），绝不伪造；
 //      后端没返回销量的菜品就不显示销量文字；
-//   4. 停售菜品不出现在顾客列表；图片加载失败显示占位区，不出现破图；
+//   4. 停售菜品不出现在顾客列表；图片加载失败显示“暂无图片”占位区，不出现破图；
 //   5. 提交成功后清空购物车并通知父容器刷新餐桌、切换到收银结账页签。
+//
+// 布局结构（视觉收尾调整）：
+//   ┌ ordering-header 顶部工具栏（品牌 / 选桌 / 搜索） ┐
+//   ├ ordering-layout（横向两列）
+//   │   ordering-main 主内容（推荐区 → 菜单区纵向排列）
+//   │   menu-area：左侧竖向分类 + 右侧菜品网格（桌面 3—5 列）
+//   │   cart-panel 右侧购物车（约 340px，sticky 吸顶）
+//   窄窗口（≤1024px）：整体变单列，购物车移到主内容下方。
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
@@ -107,16 +115,16 @@ const filteredDishes = computed(() => {
 })
 
 // ---- 图片加载失败的占位处理 ----
-// 记录加载失败的菜品 id；模板里据此显示占位区而不是破图。
-// 素材文件尚未放入 public/dishes/ 时也走这条兜底路径。
-const brokenImageIds = ref(new Set())
+// 以“图片地址”为键记录加载失败情况（推荐位和菜品卡可能用同一张图）；
+// 加载失败显示统一的“暂无图片”占位区，不出现破图标志。
+const brokenImages = ref(new Set())
 
-function markImageBroken(dishId) {
-  brokenImageIds.value = new Set([...brokenImageIds.value, dishId])
+function markImageBroken(src) {
+  brokenImages.value = new Set([...brokenImages.value, src])
 }
 
-function isImageBroken(dishId) {
-  return brokenImageIds.value.has(dishId)
+function isImageBroken(src) {
+  return brokenImages.value.has(src)
 }
 
 // ---- 选桌（纯前端状态）----
@@ -160,6 +168,11 @@ function findCartItem(dishId) {
   return cart.value.find((item) => item.dishId === dishId)
 }
 
+/** 菜品卡上显示的已加数量：未加过返回 0，模板据此切换“加入”按钮和数量控件 */
+function cartQuantity(dishId) {
+  return findCartItem(dishId)?.quantity ?? 0
+}
+
 /**
  * 加入菜品：同一菜品合并数量，范围 1—99。
  * 只写前端数组，不调用任何订单接口。
@@ -201,6 +214,14 @@ async function handleDecrease(cartItem) {
     return
   }
   cartItem.quantity -= 1
+}
+
+/** 菜品卡上的“−”按钮：找到对应购物车条目后复用统一的减少逻辑 */
+function handleDishDecrease(dish) {
+  const cartItem = findCartItem(dish.id)
+  if (cartItem) {
+    handleDecrease(cartItem)
+  }
 }
 
 /** 加一份（上限 99） */
@@ -298,7 +319,7 @@ function handleHighlightAdd(highlight) {
     </el-alert>
 
     <template v-else>
-      <!-- 顶部：餐厅名、选桌、搜索 -->
+      <!-- 顶部：餐厅名、选桌、搜索（占满一行，不与购物车抢横向空间） -->
       <div class="ordering-header">
         <div class="brand">
           <span class="brand-name">餐厅管理系统</span>
@@ -333,145 +354,185 @@ function handleHighlightAdd(highlight) {
         />
       </div>
 
-      <!-- 推荐区：店长推荐 / 近期热销，全部来自后端数据 -->
-      <div v-if="highlightList.length > 0" class="highlight-section">
-        <h4 class="section-title">店长推荐 · 近期热销</h4>
-        <div class="highlight-strip">
-          <div
-            v-for="item in highlightList"
-            :key="item.dishId ?? item.id"
-            class="highlight-card"
-            @click="handleHighlightAdd(item)"
-          >
-            <el-tag v-if="item.recommended" type="warning" size="small" effect="dark">店长推荐</el-tag>
-            <el-tag v-else type="success" size="small" effect="dark">近期热销</el-tag>
-            <div class="highlight-name">{{ item.dishName ?? item.name }}</div>
-            <div v-if="Number.isInteger(item.recentSalesQuantity) && item.recentSalesQuantity > 0" class="highlight-sales">
-              近30天已售 {{ item.recentSalesQuantity }} 份
+      <!-- 主体两列：左主内容 + 右购物车 -->
+      <div class="ordering-layout">
+        <div class="ordering-main">
+          <!-- 推荐区：带缩略图的横向卡片，点击整卡加购 -->
+          <div v-if="highlightList.length > 0" class="highlight-section">
+            <h4 class="section-title">店长推荐 · 近期热销</h4>
+            <div class="highlight-strip">
+              <div
+                v-for="item in highlightList"
+                :key="item.dishId ?? item.id"
+                class="highlight-card"
+                @click="handleHighlightAdd(item)"
+              >
+                <div class="highlight-thumb">
+                  <img
+                    v-if="!isImageBroken(resolveDishImage(item.imageUrl, item.dishName ?? item.name))"
+                    :src="resolveDishImage(item.imageUrl, item.dishName ?? item.name)"
+                    :alt="item.dishName ?? item.name"
+                    loading="lazy"
+                    @error="markImageBroken(resolveDishImage(item.imageUrl, item.dishName ?? item.name))"
+                  />
+                  <span v-else class="thumb-fallback">暂无图片</span>
+                  <el-tag
+                    v-if="item.recommended"
+                    class="highlight-tag"
+                    type="warning"
+                    size="small"
+                    effect="dark"
+                  >
+                    推荐
+                  </el-tag>
+                  <el-tag v-else class="highlight-tag" type="success" size="small" effect="dark">
+                    热销
+                  </el-tag>
+                </div>
+                <div class="highlight-info">
+                  <div class="highlight-name">{{ item.dishName ?? item.name }}</div>
+                  <div
+                    v-if="Number.isInteger(item.recentSalesQuantity) && item.recentSalesQuantity > 0"
+                    class="highlight-sales"
+                  >
+                    近30天售 {{ item.recentSalesQuantity }}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 菜单区：左侧竖向分类 + 右侧菜品网格 -->
+          <div class="menu-area">
+            <div class="category-side">
+              <button
+                class="category-item"
+                :class="{ active: activeCategoryId === 0 }"
+                type="button"
+                @click="activeCategoryId = 0"
+              >
+                全部
+              </button>
+              <button
+                v-for="category in categoryList"
+                :key="category.id"
+                class="category-item"
+                :class="{ active: activeCategoryId === category.id }"
+                type="button"
+                @click="activeCategoryId = category.id"
+              >
+                {{ category.name }}
+              </button>
+            </div>
+
+            <div class="dish-area">
+              <el-empty v-if="filteredDishes.length === 0" description="没有找到对应菜品" :image-size="80" />
+
+              <!-- 大图菜品卡片网格：桌面端 3—5 列自适应 -->
+              <div v-else class="dish-grid">
+                <div v-for="dish in filteredDishes" :key="dish.id" class="dish-card">
+                  <div class="dish-photo">
+                    <!-- 图片加载失败或素材缺失时显示统一占位区，绝不出现破图标志 -->
+                    <img
+                      v-if="!isImageBroken(resolveDishImage(dish.imageUrl, dish.name))"
+                      :src="resolveDishImage(dish.imageUrl, dish.name)"
+                      :alt="dish.name"
+                      loading="lazy"
+                      @error="markImageBroken(resolveDishImage(dish.imageUrl, dish.name))"
+                    />
+                    <div v-else class="photo-fallback">
+                      <span>暂无图片</span>
+                    </div>
+                    <el-tag v-if="isRecommended(dish)" class="recommend-tag" type="warning" size="small" effect="dark">
+                      店长推荐
+                    </el-tag>
+                  </div>
+                  <div class="dish-body">
+                    <div class="dish-name-row">
+                      <span class="dish-name">{{ dish.name }}</span>
+                    </div>
+                    <!-- 分类和销量是弱化信息：小字号浅色，一行并排 -->
+                    <div class="dish-meta">
+                      <span>{{ dish.categoryName }}</span>
+                      <span v-if="recentSales(dish)">已售 {{ recentSales(dish) }}</span>
+                    </div>
+                    <div class="dish-bottom-row">
+                      <span class="dish-price">￥{{ formatAmount(dish.salePrice) }}</span>
+                      <!-- 未加过显示“加入”；已加入显示数量增减控件 -->
+                      <div v-if="cartQuantity(dish.id) > 0" class="dish-stepper">
+                        <button class="step-button" type="button" @click="handleDishDecrease(dish)">−</button>
+                        <span class="step-quantity">{{ cartQuantity(dish.id) }}</span>
+                        <button class="step-button primary" type="button" @click="handleAddDish(dish)">＋</button>
+                      </div>
+                      <button v-else class="add-button" type="button" @click="handleAddDish(dish)">加入</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      <div class="ordering-body">
-        <!-- 分类筛选 -->
-        <div class="category-bar">
-          <el-button
-            :type="activeCategoryId === 0 ? 'primary' : 'default'"
-            round
-            @click="activeCategoryId = 0"
-          >
-            全部
-          </el-button>
-          <el-button
-            v-for="category in categoryList"
-            :key="category.id"
-            :type="activeCategoryId === category.id ? 'primary' : 'default'"
-            round
-            @click="activeCategoryId = category.id"
-          >
-            {{ category.name }}
-          </el-button>
-        </div>
+        <!-- 右侧临时购物车：sticky 吸顶；窄窗口时自然落到主内容下方 -->
+        <div class="cart-panel" :class="{ bump: cartBumping }">
+          <div class="cart-title">
+            <span>临时购物车</span>
+            <el-tag v-if="selectedTable" type="primary" size="small">{{ selectedTable.tableNo }}</el-tag>
+            <el-tag v-else type="info" size="small">未选桌</el-tag>
+          </div>
 
-        <el-empty v-if="filteredDishes.length === 0" description="没有找到对应菜品" :image-size="80" />
+          <el-empty
+            v-if="cart.length === 0"
+            description="点击菜品加入购物车"
+            :image-size="60"
+            class="cart-empty"
+          />
 
-        <!-- 大图菜品卡片网格：图片面积明显大于文字区域 -->
-        <div v-else class="dish-grid">
-          <div v-for="dish in filteredDishes" :key="dish.id" class="dish-card">
-            <div class="dish-photo">
-              <!-- 图片加载失败或素材未放入时显示占位区，绝不出现破图标志 -->
-              <img
-                v-if="!isImageBroken(dish.id)"
-                :src="resolveDishImage(dish.imageUrl)"
-                :alt="dish.name"
-                loading="lazy"
-                @error="markImageBroken(dish.id)"
-              />
-              <div v-else class="photo-fallback">
-                <span>{{ dish.name }}</span>
+          <div v-else class="cart-list">
+            <div v-for="item in cart" :key="item.dishId" class="cart-item">
+              <div class="cart-item-main">
+                <div class="cart-item-name">{{ item.name }}</div>
+                <div class="cart-item-price">￥{{ formatAmount(item.salePrice) }} / 份</div>
+                <el-input
+                  v-model="item.remark"
+                  size="small"
+                  placeholder="备注（如：少辣）"
+                  maxlength="50"
+                  class="cart-item-remark-input"
+                />
               </div>
-              <el-tag v-if="isRecommended(dish)" class="recommend-tag" type="warning" size="small" effect="dark">
-                店长推荐
-              </el-tag>
-            </div>
-            <div class="dish-body">
-              <div class="dish-name-row">
-                <span class="dish-name">{{ dish.name }}</span>
-                <span class="dish-category">{{ dish.categoryName }}</span>
+              <div class="cart-item-ops">
+                <el-button size="small" circle @click="handleDecrease(item)">-</el-button>
+                <span class="cart-item-quantity">{{ item.quantity }}</span>
+                <el-button size="small" circle @click="handleIncrease(item)">+</el-button>
               </div>
-              <div class="dish-desc">{{ dish.description || ' ' }}</div>
-              <div class="dish-bottom-row">
-                <span class="dish-price">￥{{ formatAmount(dish.salePrice) }}</span>
-                <span v-if="recentSales(dish)" class="dish-sales">近30天已售 {{ recentSales(dish) }} 份</span>
-              </div>
-              <el-button type="primary" class="add-button" round @click="handleAddDish(dish)">
-                加入
-              </el-button>
+              <el-button size="small" type="danger" text @click="handleRemoveItem(item)">移除</el-button>
             </div>
           </div>
+
+          <div v-if="cart.length > 0" class="cart-footer">
+            <div class="cart-summary-line">
+              <span>共 {{ totalQuantity }} 件</span>
+              <span>
+                预估合计：<b class="estimate-amount">￥{{ formatAmount(estimatedTotal) }}</b>
+              </span>
+            </div>
+            <div class="estimate-hint">预估价仅供顾客参考，最终金额以后端结算为准</div>
+          </div>
+
+          <el-button
+            type="primary"
+            size="large"
+            class="submit-button"
+            :loading="submitting"
+            :disabled="submitting || cart.length === 0 || !selectedTableId"
+            @click="handleSubmitOrder"
+          >
+            {{ submitting ? '正在下单…' : '提交下单（待支付）' }}
+          </el-button>
         </div>
       </div>
     </template>
-
-    <!-- 右侧临时购物车：窄窗口时移到底部 -->
-    <div class="cart-panel" :class="{ bump: cartBumping }">
-      <div class="cart-title">
-        <span>临时购物车</span>
-        <el-tag v-if="selectedTable" type="primary" size="small">{{ selectedTable.tableNo }}</el-tag>
-        <el-tag v-else type="info" size="small">未选桌</el-tag>
-      </div>
-
-      <el-empty
-        v-if="cart.length === 0"
-        description="点击菜品加入购物车"
-        :image-size="60"
-        class="cart-empty"
-      />
-
-      <div v-else class="cart-list">
-        <div v-for="item in cart" :key="item.dishId" class="cart-item">
-          <div class="cart-item-main">
-            <div class="cart-item-name">{{ item.name }}</div>
-            <div class="cart-item-price">￥{{ formatAmount(item.salePrice) }} / 份</div>
-            <el-input
-              v-model="item.remark"
-              size="small"
-              placeholder="备注（如：少辣）"
-              maxlength="50"
-              class="cart-item-remark-input"
-            />
-          </div>
-          <div class="cart-item-ops">
-            <el-button size="small" circle @click="handleDecrease(item)">-</el-button>
-            <span class="cart-item-quantity">{{ item.quantity }}</span>
-            <el-button size="small" circle @click="handleIncrease(item)">+</el-button>
-          </div>
-          <el-button size="small" type="danger" text @click="handleRemoveItem(item)">移除</el-button>
-        </div>
-      </div>
-
-      <div v-if="cart.length > 0" class="cart-footer">
-        <div class="cart-summary-line">
-          <span>共 {{ totalQuantity }} 件</span>
-          <span>
-            预估合计：<b class="estimate-amount">￥{{ formatAmount(estimatedTotal) }}</b>
-          </span>
-        </div>
-        <div class="estimate-hint">预估价仅供顾客参考，最终金额以后端结算为准</div>
-      </div>
-
-      <el-button
-        type="primary"
-        size="large"
-        class="submit-button"
-        :loading="submitting"
-        :disabled="submitting || cart.length === 0 || !selectedTableId"
-        @click="handleSubmitOrder"
-      >
-        {{ submitting ? '正在下单…' : '提交下单（待支付）' }}
-      </el-button>
-    </div>
 
     <!-- 下单成功结果：全部字段来自后端返回的订单 -->
     <el-dialog
@@ -516,8 +577,8 @@ function handleHighlightAdd(highlight) {
 /* 商业化 UI：暖米色背景 + 餐饮暖色主操作，避免满屏大红色 */
 .ordering {
   display: flex;
-  gap: 16px;
-  align-items: flex-start;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .loading-block {
@@ -525,9 +586,8 @@ function handleHighlightAdd(highlight) {
   height: 320px;
 }
 
+/* ---- 顶部工具栏 ---- */
 .ordering-header {
-  flex: 1;
-  min-width: 0;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -609,13 +669,22 @@ function handleHighlightAdd(highlight) {
   width: 180px;
 }
 
-/* 推荐区横向卡片 */
-.highlight-section {
-  flex: 1;
-  min-width: 0;
-  margin-top: 12px;
+/* ---- 主体两列布局：主内容自适应，购物车固定约 340px ---- */
+.ordering-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
 }
 
+.ordering-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ---- 推荐区：带缩略图的横向卡片 ---- */
 .section-title {
   margin: 0 0 8px;
   color: #8c4a1f;
@@ -630,56 +699,149 @@ function handleHighlightAdd(highlight) {
 }
 
 .highlight-card {
-  min-width: 130px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 172px;
+  flex-shrink: 0;
   background: #fff;
   border: 1px solid #f0e3d0;
   border-radius: 10px;
-  padding: 10px 12px;
+  padding: 8px;
   cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .highlight-card:hover {
   border-color: #d35400;
+  box-shadow: 0 2px 10px rgba(211, 84, 0, 0.12);
+}
+
+/* 缩略图固定比例裁切，保证一排卡片整齐 */
+.highlight-thumb {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: #f5ede2;
+}
+
+.highlight-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.thumb-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: #b08968;
+}
+
+.highlight-tag {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  transform: scale(0.85);
+  transform-origin: top left;
+}
+
+.highlight-info {
+  min-width: 0;
 }
 
 .highlight-name {
-  margin-top: 6px;
+  font-size: 13px;
   font-weight: 600;
   color: #5f3a1c;
+  /* 菜名过长截断，保持卡片一行整齐 */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .highlight-sales {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: 11px;
   color: #b08968;
 }
 
-.ordering-body {
+/* ---- 菜单区：左竖向分类 + 右菜品网格 ---- */
+.menu-area {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.category-side {
+  width: 96px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: #fffaf3;
+  border: 1px solid #f0e3d0;
+  border-radius: 10px;
+  padding: 6px;
+  position: sticky;
+  top: 12px;
+}
+
+.category-item {
+  border: none;
+  background: transparent;
+  padding: 10px 6px;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #6b4a2b;
+  cursor: pointer;
+  text-align: center;
+}
+
+.category-item:hover {
+  background: #f5ede2;
+}
+
+.category-item.active {
+  background: #d35400;
+  color: #fff;
+  font-weight: 600;
+}
+
+.dish-area {
   flex: 1;
   min-width: 0;
-  margin-top: 12px;
 }
 
-.category-bar {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 12px;
-}
-
+/* 桌面端 3—5 列自适应；网格列宽下限 190px，主区越宽列数越多 */
 .dish-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
   gap: 14px;
 }
 
 .dish-card {
+  display: flex;
+  flex-direction: column;
   background: #fff;
   border: 1px solid #f0e3d0;
   border-radius: 12px;
   overflow: hidden;
+  transition: box-shadow 0.15s ease;
 }
 
+.dish-card:hover {
+  box-shadow: 0 4px 14px rgba(140, 74, 31, 0.14);
+}
+
+/* 图片统一 4:3 比例 + cover 裁切 */
 .dish-photo {
   position: relative;
   aspect-ratio: 4 / 3;
@@ -693,14 +855,15 @@ function handleHighlightAdd(highlight) {
   display: block;
 }
 
+/* 统一“暂无图片”占位：小字浅色，不再放大菜名 */
 .photo-fallback {
   width: 100%;
   height: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: #b08968;
-  font-size: 15px;
+  color: #c9ab87;
+  font-size: 13px;
   letter-spacing: 2px;
 }
 
@@ -711,6 +874,9 @@ function handleHighlightAdd(highlight) {
 }
 
 .dish-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
   padding: 10px 12px 12px;
 }
 
@@ -726,56 +892,91 @@ function handleHighlightAdd(highlight) {
   color: #303133;
 }
 
-.dish-category {
-  font-size: 12px;
-  color: #b08968;
-  flex-shrink: 0;
-}
-
-.dish-desc {
-  font-size: 12px;
-  color: #909399;
-  margin: 4px 0 8px;
-  min-height: 18px;
-  /* 超长描述截断，保持卡片整齐 */
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+/* 分类 / 销量：弱化展示 */
+.dish-meta {
+  display: flex;
+  gap: 8px;
+  font-size: 11px;
+  color: #c0a583;
+  margin-top: 2px;
 }
 
 .dish-bottom-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  margin-top: auto;
+  padding-top: 8px;
 }
 
+/* 价格是卡片上最突出的文字 */
 .dish-price {
   color: #c0392b;
-  font-size: 17px;
+  font-size: 19px;
   font-weight: 700;
 }
 
-.dish-sales {
-  font-size: 12px;
-  color: #b08968;
-}
-
 .add-button {
-  width: 100%;
-  margin-top: 8px;
+  border: none;
   background: #d35400;
-  border-color: #d35400;
+  color: #fff;
+  border-radius: 999px;
+  padding: 5px 18px;
+  font-size: 13px;
+  cursor: pointer;
 }
 
 .add-button:hover {
   background: #e06a1b;
-  border-color: #e06a1b;
 }
 
-/* 临时购物车：固定右栏，加入时轻微放大反馈 */
+/* 已加入菜品：数量增减控件 */
+.dish-stepper {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid #f0e3d0;
+  border-radius: 999px;
+  padding: 2px;
+  background: #fffaf3;
+}
+
+.step-button {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: #8c4a1f;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.step-button:hover {
+  background: #f5ede2;
+}
+
+.step-button.primary {
+  background: #d35400;
+  color: #fff;
+}
+
+.step-button.primary:hover {
+  background: #e06a1b;
+}
+
+.step-quantity {
+  min-width: 22px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: #5f3a1c;
+}
+
+/* ---- 右侧临时购物车：固定宽 340px，sticky 吸顶 ---- */
 .cart-panel {
-  width: 320px;
+  width: 340px;
   flex-shrink: 0;
   background: #fff;
   border: 1px solid #f0e3d0;
@@ -888,22 +1089,34 @@ function handleHighlightAdd(highlight) {
   color: #909399;
 }
 
-/* 窄窗口：购物车移到底部，菜品网格保持可辨认 */
-@media (max-width: 1000px) {
-  .ordering {
+/* ---- 窄窗口适配 ---- */
+@media (max-width: 1024px) {
+  /* 整体变单列：主内容在上，购物车落到下方（DOM 顺序即显示顺序） */
+  .ordering-layout {
     flex-direction: column;
-  }
-
-  .ordering-header,
-  .highlight-section,
-  .ordering-body {
-    width: 100%;
+    align-items: stretch;
   }
 
   .cart-panel {
     width: 100%;
     position: static;
-    order: 10;
+  }
+
+  /* 竖向分类变横向滚动条，节省纵向空间 */
+  .menu-area {
+    flex-direction: column;
+  }
+
+  .category-side {
+    width: 100%;
+    flex-direction: row;
+    overflow-x: auto;
+    position: static;
+  }
+
+  .category-item {
+    flex-shrink: 0;
+    padding: 8px 14px;
   }
 }
 </style>
