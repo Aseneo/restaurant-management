@@ -5,6 +5,8 @@ import com.example.restaurant_backend.dto.OpenOrderRequest;
 import com.example.restaurant_backend.dto.OrderItemRequest;
 import com.example.restaurant_backend.dto.OrderResponse;
 import com.example.restaurant_backend.dto.OrderSummaryResponse;
+import com.example.restaurant_backend.dto.SubmitOrderItemRequest;
+import com.example.restaurant_backend.dto.SubmitOrderRequest;
 import com.example.restaurant_backend.dto.VoidOrderRequest;
 import com.example.restaurant_backend.entity.AccountEntry;
 import com.example.restaurant_backend.entity.AccountEntryType;
@@ -35,7 +37,10 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 订单服务：按第3天进度逐步实现——上午“开台与查询”、下午第一阶段“明细与金额重算”、
@@ -113,6 +118,11 @@ public class OrderService {
         if (table.getStatus() != TableStatus.IDLE) {
             throw new IllegalArgumentException("餐桌 " + table.getTableNo() + " 正在使用中，无法开台");
         }
+        // 追加开发 §7.2：停用（enabled=false，维修/不再使用）的桌台不能开台；
+        // null 视为启用（旧数据兼容），只有显式 false 才拦截。
+        if (Boolean.FALSE.equals(table.getEnabled())) {
+            throw new IllegalArgumentException("餐桌 " + table.getTableNo() + " 已停用，不能开台");
+        }
 
         SalesOrder order = new SalesOrder();
         order.setOrderNo(generateOrderNo());
@@ -133,6 +143,130 @@ public class OrderService {
 
         // 新开订单还没有明细、支付和账目，按合同返回空列表和 null
         return toResponse(order, table, List.of(), null, null);
+    }
+
+    /**
+     * 整单提交（追加开发文档 §5）：顾客选好餐桌和菜品后一次性提交，创建 OPEN 待支付订单并占用餐桌。
+     * 为什么必须在一个事务里：订单头、订单明细、餐桌状态三处一起写入，
+     * 任何一步失败都要整体回滚，否则会留下"空订单/孤立明细/餐桌被占用却没有订单"的半成品状态。
+     * 固定规则（文档 §5.2）：
+     * 1. 餐桌必须存在且状态为 IDLE（不存在 404；占用中 400）；
+     * 2. 用悲观锁先锁餐桌行：两个并发提交在同一张桌会排队，保证最多创建一张 OPEN 订单；
+     * 3. 同桌不能已有第二张 OPEN 订单；
+     * 4. items 至少一项（空购物车没有提交意义，Bean Validation 已拦，这里再防御一次）；
+     * 5. 每项菜品必须存在且在售（不存在 404；停售 400），数量 1—99；
+     * 6. 同一菜品重复出现时合并数量，合并后仍不得超过 99（与旧点菜接口的合并规则一致）；
+     * 7. 菜名/单价从数据库菜品表读取并保存快照，小计由后端 BigDecimal 计算——
+     *    DTO 里根本没有金额字段，前端提交的金额会被 Spring 丢弃，无法伪造价格；
+     * 8. 创建 OPEN 订单：原价=明细小计合计、应收=原价、优惠/实收保持 0.00（OPEN 阶段规则不变），
+     *    餐桌改为 DINING；
+     * 9. 返回完整 OrderResponse，前端可直接显示预结清单。
+     * 说明：桌台"启用/停用"（enabled 字段）在追加开发文档第三优先级加入，本轮提交只检查 IDLE。
+     */
+    @Transactional
+    public OrderResponse submitOrder(SubmitOrderRequest request) {
+        Long tableId = request.tableId();
+        if (tableId == null) {
+            throw new IllegalArgumentException("餐桌不能为空");
+        }
+
+        // 与 openOrder 相同的悲观锁：并发提交在同一张桌上会在此排队，天然避免并发重复下单
+        DiningTable table = diningTableRepository.findByIdForUpdate(tableId)
+                .orElseThrow(() -> new ResourceNotFoundException("餐桌不存在：" + tableId));
+        salesOrderRepository.findByTableIdAndStatus(tableId, OrderStatus.OPEN)
+                .ifPresent(existing -> {
+                    throw new IllegalArgumentException("该餐桌已有未结账订单，请先结账或作废");
+                });
+        if (table.getStatus() != TableStatus.IDLE) {
+            throw new IllegalArgumentException("餐桌 " + table.getTableNo() + " 正在使用中，无法下单");
+        }
+        // 追加开发 §7.2：停用餐桌同样不能整单提交（null 视为启用，只有显式 false 才拦截）
+        if (Boolean.FALSE.equals(table.getEnabled())) {
+            throw new IllegalArgumentException("餐桌 " + table.getTableNo() + " 已停用，不能下单");
+        }
+
+        List<SubmitOrderItemRequest> items = request.items();
+        if (items == null || items.isEmpty()) {
+            throw new IllegalArgumentException("订单明细不能为空");
+        }
+
+        // 先整体校验并合并同菜：任何一项不合法都在创建订单之前抛出，
+        // 避免先落订单后写明细时失败，出现"订单已建但明细不完整"的脏数据。
+        Map<Long, MergedSubmitItem> merged = new LinkedHashMap<>();
+        for (SubmitOrderItemRequest item : items) {
+            if (item.dishId() == null) {
+                throw new IllegalArgumentException("菜品不能为空");
+            }
+            Dish dish = dishRepository.findById(item.dishId())
+                    .orElseThrow(() -> new ResourceNotFoundException("菜品不存在：" + item.dishId()));
+            if (dish.getStatus() != DishStatus.ON_SALE) {
+                throw new IllegalArgumentException("菜品「" + dish.getName() + "」已停售，不能加入新订单");
+            }
+            Integer quantity = item.quantity();
+            if (quantity == null || quantity < 1 || quantity > 99) {
+                throw new IllegalArgumentException("数量必须为 1—99");
+            }
+            MergedSubmitItem mergedItem = merged.computeIfAbsent(dish.getId(), k -> new MergedSubmitItem());
+            mergedItem.dish = dish;
+            mergedItem.quantity += quantity;
+            if (mergedItem.quantity > 99) {
+                throw new IllegalArgumentException("菜品「" + dish.getName() + "」数量合计最多 99，请分开处理");
+            }
+            // 同菜出现多次时，备注取第一个非空值；空字符串/纯空格视为无备注
+            String remark = cleanRemark(item.remark());
+            if (mergedItem.remark == null && remark != null) {
+                mergedItem.remark = remark;
+            }
+        }
+
+        SalesOrder order = new SalesOrder();
+        order.setOrderNo(generateOrderNo());
+        order.setTableId(tableId);
+        order.setStatus(OrderStatus.OPEN);
+        // 先按 OPEN 阶段规则写入 0：真正的原价在下面用明细小计重算后回写
+        order.setOriginalAmount(new BigDecimal("0.00"));
+        order.setDiscountAmount(new BigDecimal("0.00"));
+        order.setReceivableAmount(new BigDecimal("0.00"));
+        order.setPaidAmount(new BigDecimal("0.00"));
+        order.setOpenedAt(LocalDateTime.now());
+        salesOrderRepository.save(order);
+
+        // 按合并结果写入明细（快照菜名/单价/小计），并同步累加原价
+        BigDecimal original = new BigDecimal("0.00");
+        List<SalesOrderItem> orderItems = new ArrayList<>();
+        for (MergedSubmitItem mergedItem : merged.values()) {
+            SalesOrderItem item = new SalesOrderItem();
+            item.setOrderId(order.getId());
+            item.setDishId(mergedItem.dish.getId());
+            item.setDishNameSnapshot(mergedItem.dish.getName());
+            item.setUnitPrice(mergedItem.dish.getSalePrice());
+            item.setQuantity(mergedItem.quantity);
+            item.setSubtotalAmount(calcSubtotal(mergedItem.dish.getSalePrice(), mergedItem.quantity));
+            item.setRemark(mergedItem.remark);
+            salesOrderItemRepository.save(item);
+            orderItems.add(item);
+            original = original.add(item.getSubtotalAmount());
+        }
+
+        // 回写订单金额：原价=明细小计合计、应收=原价；优惠/实收保持 0.00（OPEN 阶段规则）
+        order.setOriginalAmount(original);
+        order.setReceivableAmount(original);
+        salesOrderRepository.save(order);
+
+        table.setStatus(TableStatus.DINING);
+        diningTableRepository.save(table);
+
+        return toResponse(order, table, orderItems, null, null);
+    }
+
+    /**
+     * 整单提交时同菜合并的中间对象：同一道菜在订单里只占一行。
+     * dish 保存打开的菜品实体（取名称/价格快照用），quantity 累计，remark 取首个非空。
+     */
+    private static final class MergedSubmitItem {
+        private Dish dish;
+        private int quantity;
+        private String remark;
     }
 
     /**

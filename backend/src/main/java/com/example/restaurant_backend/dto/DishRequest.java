@@ -13,6 +13,8 @@ import java.math.BigDecimal;
  * 职责：定义前端提交的字段与校验规则，不包含服务端生成的字段（id、categoryName）。
  * 校验规则与后端第2天文档 §3.3 合同一致：categoryId 必填；菜名非空且不超过 100 字；
  * 售价必填且大于 0；状态必填且只能为 ON_SALE/OFF_SALE；描述不超过 255 字。
+ * 追加开发 §6.1 新增：imageUrl 可为空且不超过 255 字符（只存相对地址或合法 URL 字符串，不做上传）；
+ * recommended 可选——不传（null）按 false 处理（"必填或默认 false"）。
  */
 public record DishRequest(
         @NotNull(message = "分类不能为空")
@@ -30,6 +32,11 @@ public record DishRequest(
         DishStatus status,
 
         @Size(max = 255, message = "描述不能超过 255 个字符")
-        String description
+        String description,
+
+        @Size(max = 255, message = "图片地址不能超过 255 个字符")
+        String imageUrl,
+
+        Boolean recommended
 ) {
 }
