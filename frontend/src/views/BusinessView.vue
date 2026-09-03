@@ -6,16 +6,23 @@
 //   3. 每个区域有独立的 loading / error / 空数据状态，一个区域失败不影响其他区域。
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { formatAmount, formatDate, daysAgo } from '../utils/format'
+import { formatAmount, formatDate, daysAgo, paymentMethodLabel } from '../utils/format'
 import DailyRevenueChart from '../components/DailyRevenueChart.vue'
 import TopDishChart from '../components/TopDishChart.vue'
+import CategorySalesChart from '../components/CategorySalesChart.vue'
+import PaymentBreakdownChart from '../components/PaymentBreakdownChart.vue'
 import {
   createSettlement,
   getAccountEntries,
+  getCategorySales,
   getDailyRevenue,
+  getDishSales,
+  getMonthlySummary,
+  getPaymentBreakdown,
   getSettlements,
   getTopDishes,
 } from '../api/business'
+import { getCategories } from '../api/basicData'
 
 // =====================================================================
 // 区域一：收入账目（每笔已结账订单结账时由后端自动入账一条销售收入）
@@ -182,12 +189,165 @@ async function loadReports() {
     })
 }
 
-// 页面打开：三个区域各自独立加载，互不阻塞
+// 页面打开：各区域各自独立加载，互不阻塞
 onMounted(() => {
   loadEntries()
   loadSettlements()
   loadReports()
+  loadMonthly()
+  loadCategorySales()
+  loadDishSales()
+  loadPaymentBreakdown()
+  loadDishCategoryOptions()
 })
+
+// =====================================================================
+// 以下为追加开发新增的四个分析页（docs/前端追加开发文档第 11 节）。
+// 与前三个区域一致：每个页签独立的 loading / error / 空数据状态，
+// 排名、占比、汇总金额全部直接使用后端返回值，前端不重新计算。
+// =====================================================================
+
+// ---------- 月度经营汇总（/reports/monthly-summary，实时汇总而非月结归档） ----------
+// 响应字段以后端追加开发合同为准：operatingDayCount / originalAmount / discountAmount /
+// paidAmount / averageOrderAmount / paymentBreakdown（支付方式数组）等。
+// 月份选择器默认当前月；从 formatDate 的 yyyy-MM-dd 截取 yyyy-MM
+const monthlyMonth = ref(formatDate(new Date()).slice(0, 7))
+const monthlyData = ref(null)
+const monthlyLoading = ref(false)
+const monthlyError = ref('')
+
+async function loadMonthly() {
+  if (!monthlyMonth.value) {
+    ElMessage.warning('请先选择月份')
+    return
+  }
+  monthlyLoading.value = true
+  monthlyError.value = ''
+  try {
+    monthlyData.value = await getMonthlySummary(monthlyMonth.value)
+  } catch (error) {
+    monthlyData.value = null
+    monthlyError.value = error.message
+  } finally {
+    monthlyLoading.value = false
+  }
+}
+
+// ---------- 品类销售结构（/reports/category-sales，环形图 + 数据表） ----------
+const categoryDateRange = ref([daysAgo(6), daysAgo(0)])
+const categoryList = ref([]) // 后端品类销售数组
+const categoryLoading = ref(false)
+const categoryError = ref('')
+// 展示口径：quantity 销量占比 / amount 原价销售额占比；切换只改绘图字段，不发新请求
+const categoryMode = ref('quantity')
+
+async function loadCategorySales() {
+  if (!categoryDateRange.value?.[0] || !categoryDateRange.value?.[1]) {
+    ElMessage.warning('请选择完整的日期范围')
+    return
+  }
+  if (categoryDateRange.value[0] > categoryDateRange.value[1]) {
+    ElMessage.warning('开始日期不能晚于结束日期')
+    return
+  }
+  categoryLoading.value = true
+  categoryError.value = ''
+  try {
+    categoryList.value = await getCategorySales({
+      startDate: categoryDateRange.value[0],
+      endDate: categoryDateRange.value[1],
+    })
+  } catch (error) {
+    categoryList.value = []
+    categoryError.value = error.message
+  } finally {
+    categoryLoading.value = false
+  }
+}
+
+// ---------- 全量菜品销售（/reports/dish-sales，表格展示全部菜品而非只画 Top 10） ----------
+// 分类下拉的选项：菜品分类一般不变，页面打开时读取一次
+const dishCategoryOptions = ref([])
+const dishSalesFilter = reactive({
+  dateRange: [daysAgo(6), daysAgo(0)],
+  keyword: '',
+  categoryId: null,
+})
+const dishSalesList = ref([])
+const dishSalesLoading = ref(false)
+const dishSalesError = ref('')
+
+async function loadDishCategoryOptions() {
+  try {
+    dishCategoryOptions.value = await getCategories()
+  } catch (error) {
+    // 分类下拉加载失败只影响筛选条件，不阻塞表格本身的加载
+    ElMessage.error(`分类加载失败：${error.message}`)
+  }
+}
+
+async function loadDishSales() {
+  if (!dishSalesFilter.dateRange?.[0] || !dishSalesFilter.dateRange?.[1]) {
+    ElMessage.warning('请选择完整的日期范围')
+    return
+  }
+  if (dishSalesFilter.dateRange[0] > dishSalesFilter.dateRange[1]) {
+    ElMessage.warning('开始日期不能晚于结束日期')
+    return
+  }
+  dishSalesLoading.value = true
+  dishSalesError.value = ''
+  try {
+    dishSalesList.value = await getDishSales({
+      startDate: dishSalesFilter.dateRange[0],
+      endDate: dishSalesFilter.dateRange[1],
+      keyword: dishSalesFilter.keyword.trim(),
+      categoryId: dishSalesFilter.categoryId,
+    })
+  } catch (error) {
+    dishSalesList.value = []
+    dishSalesError.value = error.message
+  } finally {
+    dishSalesLoading.value = false
+  }
+}
+
+// 菜品行标签（文档 11.3 节）：排名 salesRank 直接用后端值，不在前端重排；
+// 热销 = 后端排名前 10 且销量大于 0；零销量 = 销量为 0（滞销识别），
+// 不自造“低销量”的具体阈值，避免编造口径。
+function isHotDish(row) {
+  return row.salesRank <= 10 && Number(row.quantity) > 0
+}
+
+// ---------- 支付方式构成（/reports/payment-breakdown，环形图 + 明细表） ----------
+const paymentDateRange = ref([daysAgo(6), daysAgo(0)])
+const paymentList = ref([])
+const paymentLoading = ref(false)
+const paymentError = ref('')
+
+async function loadPaymentBreakdown() {
+  if (!paymentDateRange.value?.[0] || !paymentDateRange.value?.[1]) {
+    ElMessage.warning('请选择完整的日期范围')
+    return
+  }
+  if (paymentDateRange.value[0] > paymentDateRange.value[1]) {
+    ElMessage.warning('开始日期不能晚于结束日期')
+    return
+  }
+  paymentLoading.value = true
+  paymentError.value = ''
+  try {
+    paymentList.value = await getPaymentBreakdown({
+      startDate: paymentDateRange.value[0],
+      endDate: paymentDateRange.value[1],
+    })
+  } catch (error) {
+    paymentList.value = []
+    paymentError.value = error.message
+  } finally {
+    paymentLoading.value = false
+  }
+}
 </script>
 
 <template>
@@ -375,6 +535,236 @@ onMounted(() => {
             <template v-else>
               <TopDishChart :dishes="topDishes" />
             </template>
+          </div>
+        </div>
+      </el-tab-pane>
+
+      <!-- ==================== 区域四：月度经营汇总（追加开发） ==================== -->
+      <el-tab-pane label="月度汇总">
+        <el-form inline class="filter-form">
+          <el-form-item label="月份">
+            <el-date-picker
+              v-model="monthlyMonth"
+              type="month"
+              placeholder="选择月份"
+              value-format="YYYY-MM"
+              :clearable="false"
+              style="width: 140px"
+            />
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" @click="loadMonthly">查询</el-button>
+          </el-form-item>
+        </el-form>
+
+        <div v-if="monthlyLoading" v-loading="true" class="loading-block" />
+        <el-alert v-else-if="monthlyError" :title="monthlyError" type="error" :closable="false" show-icon>
+          <el-button size="small" type="primary" @click="loadMonthly">重新加载</el-button>
+        </el-alert>
+        <el-empty v-else-if="!monthlyData" description="暂无数据" :image-size="80" />
+        <template v-else>
+          <!-- 页面名称是“月度经营汇总”（实时汇总），不是“正式月结归档”（文档 11.1 节） -->
+          <!--
+            月度经营汇总字段以后端追加开发合同为准：
+            operatingDayCount 营业天数 / paidAmount 实收金额 /
+            averageOrderAmount 客单均价 / paymentBreakdown 支付方式数组。
+          -->
+          <el-descriptions :column="4" border size="small" :title="`${monthlyData.month || monthlyMonth} 月度经营汇总`">
+            <el-descriptions-item label="营业天数">{{ monthlyData.operatingDayCount }}</el-descriptions-item>
+            <el-descriptions-item label="已支付订单数">{{ monthlyData.paidOrderCount }}</el-descriptions-item>
+            <el-descriptions-item label="原价金额">￥{{ formatAmount(monthlyData.originalAmount) }}</el-descriptions-item>
+            <el-descriptions-item label="优惠金额">￥{{ formatAmount(monthlyData.discountAmount) }}</el-descriptions-item>
+            <el-descriptions-item label="实收金额">￥{{ formatAmount(monthlyData.paidAmount) }}</el-descriptions-item>
+            <el-descriptions-item label="客单均价">￥{{ formatAmount(monthlyData.averageOrderAmount) }}</el-descriptions-item>
+            <el-descriptions-item label="已日结天数">{{ monthlyData.settledDayCount }}</el-descriptions-item>
+          </el-descriptions>
+
+          <h4 class="section-subtitle">支付方式明细（含零数据渠道）</h4>
+          <el-table :data="monthlyData.paymentBreakdown || []" border stripe size="small">
+            <el-table-column label="支付方式" min-width="140">
+              <template #default="{ row }">{{ paymentMethodLabel(row.paymentMethod) }}</template>
+            </el-table-column>
+            <el-table-column prop="orderCount" label="订单数" width="110" align="center" />
+            <el-table-column label="金额" width="130" align="right">
+              <template #default="{ row }">￥{{ formatAmount(row.amount) }}</template>
+            </el-table-column>
+          </el-table>
+        </template>
+      </el-tab-pane>
+
+      <!-- ==================== 区域五：品类销售结构（追加开发） ==================== -->
+      <el-tab-pane label="品类结构">
+        <el-form inline class="filter-form">
+          <el-form-item label="日期范围">
+            <el-date-picker
+              v-model="categoryDateRange"
+              type="daterange"
+              range-separator="至"
+              start-placeholder="开始日期"
+              end-placeholder="结束日期"
+              value-format="YYYY-MM-DD"
+              style="width: 240px"
+            />
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" @click="loadCategorySales">查询</el-button>
+          </el-form-item>
+          <!-- 展示口径切换：只改环形图字段，不重新请求 -->
+          <el-form-item label="占比口径">
+            <el-radio-group v-model="categoryMode">
+              <el-radio-button value="quantity">销量占比</el-radio-button>
+              <el-radio-button value="amount">原价销售额占比</el-radio-button>
+            </el-radio-group>
+          </el-form-item>
+        </el-form>
+
+        <div class="report-charts">
+          <div class="report-chart-box">
+            <h4 class="section-subtitle">品类占比（金额口径为优惠前原价销售额）</h4>
+            <div v-if="categoryLoading" v-loading="true" class="loading-block" />
+            <el-alert v-else-if="categoryError" :title="categoryError" type="error" :closable="false" show-icon>
+              <el-button size="small" type="primary" @click="loadCategorySales">重新加载</el-button>
+            </el-alert>
+            <template v-else>
+              <CategorySalesChart :items="categoryList" :mode="categoryMode" />
+            </template>
+          </div>
+          <div class="report-chart-box">
+            <h4 class="section-subtitle">品类销售数据</h4>
+            <div v-if="categoryLoading" v-loading="true" class="loading-block" />
+            <el-alert v-else-if="categoryError" :title="categoryError" type="error" :closable="false" show-icon>
+              <el-button size="small" type="primary" @click="loadCategorySales">重新加载</el-button>
+            </el-alert>
+            <el-empty v-else-if="categoryList.length === 0" description="所选日期范围内没有品类销售数据" :image-size="80" />
+            <el-table v-else :data="categoryList" border stripe size="small">
+              <el-table-column prop="categoryName" label="分类" min-width="110" />
+              <el-table-column prop="quantity" label="销量" width="90" align="center" />
+              <el-table-column label="原价销售额" width="130" align="right">
+                <!-- 金额字段为后端合同固定的 originalSalesAmount（优惠前原价口径） -->
+                <template #default="{ row }">￥{{ formatAmount(row.originalSalesAmount) }}</template>
+              </el-table-column>
+            </el-table>
+          </div>
+        </div>
+      </el-tab-pane>
+
+      <!-- ==================== 区域六：全量菜品销售（追加开发） ==================== -->
+      <el-tab-pane label="全量菜品">
+        <el-form inline class="filter-form">
+          <el-form-item label="日期范围">
+            <el-date-picker
+              v-model="dishSalesFilter.dateRange"
+              type="daterange"
+              range-separator="至"
+              start-placeholder="开始日期"
+              end-placeholder="结束日期"
+              value-format="YYYY-MM-DD"
+              style="width: 240px"
+            />
+          </el-form-item>
+          <el-form-item label="菜名">
+            <el-input
+              v-model="dishSalesFilter.keyword"
+              placeholder="按菜名过滤"
+              clearable
+              style="width: 150px"
+              @keyup.enter="loadDishSales"
+            />
+          </el-form-item>
+          <el-form-item label="分类">
+            <el-select v-model="dishSalesFilter.categoryId" placeholder="全部分类" clearable style="width: 130px">
+              <el-option
+                v-for="category in dishCategoryOptions"
+                :key="category.id"
+                :label="category.name"
+                :value="category.id"
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" @click="loadDishSales">查询</el-button>
+          </el-form-item>
+        </el-form>
+
+        <div v-if="dishSalesLoading" v-loading="true" class="loading-block" />
+        <el-alert v-else-if="dishSalesError" :title="dishSalesError" type="error" :closable="false" show-icon>
+          <el-button size="small" type="primary" @click="loadDishSales">重新加载</el-button>
+        </el-alert>
+        <el-empty v-else-if="dishSalesList.length === 0" description="所选条件下没有菜品销售数据" :image-size="80" />
+        <el-table v-else :data="dishSalesList" border stripe size="small">
+          <!-- 排名 salesRank 与金额 originalSalesAmount 均为后端合同固定字段，前端不重算 -->
+          <el-table-column prop="salesRank" label="排名" width="70" align="center" />
+          <el-table-column prop="dishName" label="名称" min-width="130" />
+          <el-table-column prop="categoryName" label="分类" width="100" />
+          <el-table-column prop="quantity" label="销量" width="90" align="center" />
+          <el-table-column label="原价销售额" width="130" align="right">
+            <template #default="{ row }">￥{{ formatAmount(row.originalSalesAmount) }}</template>
+          </el-table-column>
+          <el-table-column label="当前状态" width="100">
+            <template #default="{ row }">
+              <!-- 历史已删除 / 停售 / 在售，以对接入的后端返回为准 -->
+              <el-tag v-if="row.deleted" type="info" size="small">已删除</el-tag>
+              <el-tag v-else-if="row.status === 'OFF_SALE'" type="info" size="small">已停售</el-tag>
+              <el-tag v-else type="success" size="small">在售</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="销量标签" width="100">
+            <template #default="{ row }">
+              <!-- 热销/零销量标签规则见脚本注释；排名与销量均为后端返回值 -->
+              <el-tag v-if="isHotDish(row)" type="warning" size="small">热销</el-tag>
+              <el-tag v-else-if="Number(row.quantity) === 0" type="danger" size="small">零销量</el-tag>
+              <span v-else>-</span>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-tab-pane>
+
+      <!-- ==================== 区域七：支付方式构成（追加开发） ==================== -->
+      <el-tab-pane label="支付构成">
+        <el-form inline class="filter-form">
+          <el-form-item label="日期范围">
+            <el-date-picker
+              v-model="paymentDateRange"
+              type="daterange"
+              range-separator="至"
+              start-placeholder="开始日期"
+              end-placeholder="结束日期"
+              value-format="YYYY-MM-DD"
+              style="width: 240px"
+            />
+          </el-form-item>
+          <el-form-item>
+            <el-button type="primary" @click="loadPaymentBreakdown">查询</el-button>
+          </el-form-item>
+        </el-form>
+
+        <div class="report-charts">
+          <div class="report-chart-box">
+            <h4 class="section-subtitle">支付方式构成（零数据渠道不绘制扇区）</h4>
+            <div v-if="paymentLoading" v-loading="true" class="loading-block" />
+            <el-alert v-else-if="paymentError" :title="paymentError" type="error" :closable="false" show-icon>
+              <el-button size="small" type="primary" @click="loadPaymentBreakdown">重新加载</el-button>
+            </el-alert>
+            <template v-else>
+              <PaymentBreakdownChart :items="paymentList" />
+            </template>
+          </div>
+          <div class="report-chart-box">
+            <h4 class="section-subtitle">支付方式明细（含零数据渠道）</h4>
+            <div v-if="paymentLoading" v-loading="true" class="loading-block" />
+            <el-alert v-else-if="paymentError" :title="paymentError" type="error" :closable="false" show-icon>
+              <el-button size="small" type="primary" @click="loadPaymentBreakdown">重新加载</el-button>
+            </el-alert>
+            <el-empty v-else-if="paymentList.length === 0" description="所选日期范围内没有支付记录" :image-size="80" />
+            <el-table v-else :data="paymentList" border stripe size="small">
+              <el-table-column label="支付方式" min-width="140">
+                <template #default="{ row }">{{ paymentMethodLabel(row.paymentMethod) }}</template>
+              </el-table-column>
+              <el-table-column prop="orderCount" label="订单数" width="110" align="center" />
+              <el-table-column label="金额" width="130" align="right">
+                <template #default="{ row }">￥{{ formatAmount(row.amount) }}</template>
+              </el-table-column>
+            </el-table>
           </div>
         </div>
       </el-tab-pane>

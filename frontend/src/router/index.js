@@ -52,6 +52,13 @@ const routes = [
         meta: { requiresAuth: true, roles: ['ADMIN'] },
       },
       {
+        // 管理员桌台管理（追加开发新增）：区域分组、新增/编辑/启停，仅管理员可用
+        path: 'tables',
+        name: 'tables',
+        component: () => import('../views/TableManagementView.vue'),
+        meta: { requiresAuth: true, roles: ['ADMIN'] },
+      },
+      {
         // 管理员账号管理（最终收尾新增）
         path: 'users',
         name: 'users',

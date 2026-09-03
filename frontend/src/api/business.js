@@ -77,3 +77,69 @@ export function getTopDishes(filters = {}) {
 
   return request(`/api/v1/reports/top-dishes?${params.toString()}`)
 }
+
+// =====================================================================
+// 以下为追加开发新增的管理端分析接口（接口合同见 docs/前端追加开发文档第 4、11 节）。
+// 共同原则：排名、占比、汇总金额全部由后端计算返回，前端只做展示翻译，
+// 绝不在浏览器里重新计算排名或占比冒充统计结果。
+// =====================================================================
+
+/**
+ * 月度经营汇总（GET /api/v1/reports/monthly-summary）。
+ * 返回营业天数、订单数、原价/优惠/实收金额、客单均价、已日结天数和
+ * 支付方式构成——全部为后端实时统计结果。
+ * 字段名由后端追加开发合同固定：operatingDayCount（营业天数）、
+ * paidAmount（实收金额）、averageOrderAmount（客单均价）、
+ * paymentBreakdown（支付方式数组，含 paymentMethod/orderCount/amount）。
+ * @param {string} month 月份，格式 yyyy-MM
+ */
+export function getMonthlySummary(month) {
+  const params = new URLSearchParams()
+  params.append('month', month)
+  return request(`/api/v1/reports/monthly-summary?${params.toString()}`)
+}
+
+/**
+ * 品类销售结构（GET /api/v1/reports/category-sales）。
+ * 返回各分类的销量与原价销售额，供环形图和数据表展示；
+ * 金额字段由合同固定为 originalSalesAmount（优惠前原价口径）。
+ * @param {object} filters startDate / endDate 必填（yyyy-MM-dd）
+ */
+export function getCategorySales(filters = {}) {
+  const params = new URLSearchParams()
+  if (filters.startDate) params.append('startDate', filters.startDate)
+  if (filters.endDate) params.append('endDate', filters.endDate)
+
+  return request(`/api/v1/reports/category-sales?${params.toString()}`)
+}
+
+/**
+ * 全量菜品销售明细（GET /api/v1/reports/dish-sales）。
+ * 返回所有菜品（含零销量、停售、历史已删除）的销量与原价销售额排名，
+ * 用于表格展示，不再只有 Top 10。
+ * 排名与金额字段由合同固定为 salesRank / originalSalesAmount。
+ * @param {object} [filters] startDate / endDate / keyword / categoryId，均可选
+ */
+export function getDishSales(filters = {}) {
+  const params = new URLSearchParams()
+  if (filters.startDate) params.append('startDate', filters.startDate)
+  if (filters.endDate) params.append('endDate', filters.endDate)
+  if (filters.keyword) params.append('keyword', filters.keyword)
+  if (filters.categoryId) params.append('categoryId', filters.categoryId)
+
+  const query = params.toString()
+  return request(query ? `/api/v1/reports/dish-sales?${query}` : '/api/v1/reports/dish-sales')
+}
+
+/**
+ * 支付方式构成（GET /api/v1/reports/payment-breakdown）。
+ * 返回各支付渠道的订单数与金额；零数据渠道由调用方决定只列表格不画扇区。
+ * @param {object} filters startDate / endDate 必填（yyyy-MM-dd）
+ */
+export function getPaymentBreakdown(filters = {}) {
+  const params = new URLSearchParams()
+  if (filters.startDate) params.append('startDate', filters.startDate)
+  if (filters.endDate) params.append('endDate', filters.endDate)
+
+  return request(`/api/v1/reports/payment-breakdown?${params.toString()}`)
+}

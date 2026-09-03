@@ -19,6 +19,8 @@ const allMenuItems = [
   { path: '/dashboard', label: '首页', icon: 'Odometer', roles: ['ADMIN', 'CASHIER'] },
   { path: '/cashier', label: '收银台', icon: 'Dish', roles: ['ADMIN', 'CASHIER'] },
   { path: '/dishes', label: '菜品管理', icon: 'Food', roles: ['ADMIN'] },
+  // 桌台管理（追加开发新增）：仅管理员可见，收银员菜单不出现且路由守卫拦截
+  { path: '/tables', label: '桌台管理', icon: 'Grid', roles: ['ADMIN'] },
   { path: '/orders', label: '订单记录', icon: 'Tickets', roles: ['ADMIN', 'CASHIER'] },
   { path: '/business', label: '经营管理', icon: 'TrendCharts', roles: ['ADMIN'] },
   { path: '/users', label: '账号管理', icon: 'User', roles: ['ADMIN'] },
