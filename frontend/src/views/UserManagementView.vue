@@ -11,6 +11,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { createUser, listUsers, resetUserPassword, updateUser } from '../api/users'
 import { getCurrentUser } from '../auth/session'
+import { confirmPasswordRules, newPasswordRules } from '../utils/validators'
 
 const user = getCurrentUser()
 
@@ -65,14 +66,13 @@ const createForm = reactive({
 const createRules = {
   username: [
     { required: true, message: '请输入用户名', trigger: 'blur' },
-    { pattern: /^[a-zA-Z0-9_]{3,20}$/, message: '用户名为 3-20 位字母、数字或下划线', trigger: 'blur' },
+    // 长度与后端一致（4-50 位）；不做字符集限制，避免错误拒绝后端允许的用户名
+    { min: 4, max: 50, message: '用户名长度为 4-50 位', trigger: 'blur' },
   ],
   displayName: [{ required: true, message: '请输入显示名', trigger: 'blur' }],
   role: [{ required: true, message: '请选择角色', trigger: 'change' }],
-  password: [
-    { required: true, message: '请输入初始密码', trigger: 'blur' },
-    { min: 6, message: '初始密码至少 6 位', trigger: 'blur' },
-  ],
+  // 密码策略与后端一致：8-64 位且同时包含字母和数字
+  password: newPasswordRules,
 }
 
 function openCreateDialog() {
@@ -198,23 +198,9 @@ const resetForm = reactive({
 })
 
 const resetRules = {
-  newPassword: [
-    { required: true, message: '请输入新密码', trigger: 'blur' },
-    { min: 6, message: '新密码至少 6 位', trigger: 'blur' },
-  ],
-  confirmPassword: [
-    { required: true, message: '请再次输入新密码', trigger: 'blur' },
-    {
-      validator: (rule, value, callback) => {
-        if (value !== resetForm.newPassword) {
-          callback(new Error('两次输入的新密码不一致'))
-        } else {
-          callback()
-        }
-      },
-      trigger: 'blur',
-    },
-  ],
+  // 密码策略与后端一致：8-64 位且同时包含字母和数字
+  newPassword: newPasswordRules,
+  confirmPassword: confirmPasswordRules(() => resetForm.newPassword),
 }
 
 function openResetDialog(row) {
@@ -305,7 +291,7 @@ onMounted(() => {
             size="small"
             type="danger"
             text
-            :disabled="operatingId !== null"
+            :disabled="isSelf(row) || operatingId !== null"
             @click="openResetDialog(row)"
           >
             重置密码
