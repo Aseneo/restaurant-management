@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { formatAmount } from '../mock/restaurantData'
+import { formatAmount } from '../utils/format'
 import { createDish, deleteDish, getCategories, getDishes, updateDish } from '../api/basicData'
 
 // 菜品管理页职责：从后端读取分类和菜品，支持搜索、新增、编辑、删除。

@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { formatAmount } from '../mock/restaurantData'
+import { formatAmount } from '../utils/format'
 import { getCategories, getDishes, getTables } from '../api/basicData'
 import {
   addOrderItem,

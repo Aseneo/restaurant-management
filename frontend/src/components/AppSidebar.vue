@@ -1,4 +1,12 @@
 <script setup>
+// 侧边栏菜单（最终收尾改造）：按当前登录用户的角色显示菜单。
+// 权限合同（docs/前端最终收尾文档第 7 节）：
+//   ADMIN   → 首页、收银台、菜品管理、订单记录、经营管理、账号管理
+//   CASHIER → 首页、收银台、订单记录
+// 菜单项通过 roles 字段过滤；真正的权限校验在后端，这里只是不显示无权入口。
+import { computed } from 'vue'
+import { getCurrentUser } from '../auth/session'
+
 defineProps({
   activePath: {
     type: String,
@@ -6,14 +14,21 @@ defineProps({
   },
 })
 
-const menuItems = [
-  { path: '/dashboard', label: '首页', icon: 'Odometer' },
-  { path: '/cashier', label: '收银点单', icon: 'Dish' },
-  { path: '/dishes', label: '菜品管理', icon: 'Food' },
-  // 第 4 天新增的两个查询类菜单
-  { path: '/orders', label: '订单记录', icon: 'Tickets' },
-  { path: '/business', label: '经营管理', icon: 'TrendCharts' },
+// 全量菜单定义：每个菜单项标注允许的角色
+const allMenuItems = [
+  { path: '/dashboard', label: '首页', icon: 'Odometer', roles: ['ADMIN', 'CASHIER'] },
+  { path: '/cashier', label: '收银台', icon: 'Dish', roles: ['ADMIN', 'CASHIER'] },
+  { path: '/dishes', label: '菜品管理', icon: 'Food', roles: ['ADMIN'] },
+  { path: '/orders', label: '订单记录', icon: 'Tickets', roles: ['ADMIN', 'CASHIER'] },
+  { path: '/business', label: '经营管理', icon: 'TrendCharts', roles: ['ADMIN'] },
+  { path: '/users', label: '账号管理', icon: 'User', roles: ['ADMIN'] },
 ]
+
+// 按当前用户角色过滤出可见菜单；用户信息由登录守卫保证已加载
+const user = getCurrentUser()
+const visibleMenuItems = computed(() =>
+  allMenuItems.filter((item) => user.value && item.roles.includes(user.value.role)),
+)
 </script>
 
 <template>
@@ -27,7 +42,7 @@ const menuItems = [
       active-text-color="#409eff"
       class="sidebar-menu"
     >
-      <el-menu-item v-for="item in menuItems" :key="item.path" :index="item.path">
+      <el-menu-item v-for="item in visibleMenuItems" :key="item.path" :index="item.path">
         <el-icon><component :is="item.icon" /></el-icon>
         <span>{{ item.label }}</span>
       </el-menu-item>

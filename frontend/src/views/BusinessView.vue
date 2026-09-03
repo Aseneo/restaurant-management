@@ -6,7 +6,7 @@
 //   3. 每个区域有独立的 loading / error / 空数据状态，一个区域失败不影响其他区域。
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { formatAmount } from '../mock/restaurantData'
+import { formatAmount, formatDate, daysAgo } from '../utils/format'
 import DailyRevenueChart from '../components/DailyRevenueChart.vue'
 import TopDishChart from '../components/TopDishChart.vue'
 import {
@@ -16,21 +16,6 @@ import {
   getSettlements,
   getTopDishes,
 } from '../api/business'
-
-/** 生成 yyyy-MM-dd 格式的日期字符串（基于本地时区，避免 toISOString 转 UTC 导致日期偏移） */
-function formatDate(date) {
-  const year = date.getFullYear()
-  const month = String(date.getMonth() + 1).padStart(2, '0')
-  const day = String(date.getDate()).padStart(2, '0')
-  return `${year}-${month}-${day}`
-}
-
-/** 今天往前第 n 天的 yyyy-MM-dd 字符串（n=0 表示今天） */
-function daysAgo(n) {
-  const date = new Date()
-  date.setDate(date.getDate() - n)
-  return formatDate(date)
-}
 
 // =====================================================================
 // 区域一：收入账目（每笔已结账订单结账时由后端自动入账一条销售收入）
@@ -140,11 +125,14 @@ const reportOverview = ref(null)
 const dailyRecords = ref([]) // 折线图数据：后端 records
 const topDishes = ref([]) // 柱状图数据：后端 Top 10
 
-// 概览和两张图分别独立跟踪状态：任一接口失败只影响自己的展示，不用旧数据伪装成功
-const overviewLoading = ref(false)
-const overviewError = ref('')
-const chartLoading = ref(false)
-const chartError = ref('')
+// 两组请求各自独立跟踪 loading / error（合同第 9.4 节）：
+// 第一组 = 概览卡片 + 每日营业额折线图（同一个接口 /reports/daily-revenue）；
+// 第二组 = 热销菜品柱状图（/reports/top-dishes）。
+// 一组失败或加载中，绝不能让另一组跟着转圈或显示错误。
+const revenueLoading = ref(false)
+const revenueError = ref('')
+const topLoading = ref(false)
+const topError = ref('')
 
 /** 点击查询：并行请求营业额概览+每日趋势和热销菜品，两组请求互不依赖 */
 async function loadReports() {
@@ -160,9 +148,9 @@ async function loadReports() {
 
   const [startDate, endDate] = reportFilter.dateRange
 
-  // ---- 概览 + 每日趋势（同一个接口）----
-  overviewLoading.value = true
-  overviewError.value = ''
+  // ---- 第一组：概览 + 每日趋势（同一个接口，独立 loading/error）----
+  revenueLoading.value = true
+  revenueError.value = ''
   getDailyRevenue({ startDate, endDate })
     .then((data) => {
       reportOverview.value = data
@@ -172,25 +160,25 @@ async function loadReports() {
       // 失败时清空旧数据，避免图表停留在旧筛选结果上冒充新数据
       reportOverview.value = null
       dailyRecords.value = []
-      overviewError.value = error.message
+      revenueError.value = error.message
     })
     .finally(() => {
-      overviewLoading.value = false
+      revenueLoading.value = false
     })
 
-  // ---- 热销菜品 ----
-  chartLoading.value = true
-  chartError.value = ''
+  // ---- 第二组：热销菜品（独立 loading/error）----
+  topLoading.value = true
+  topError.value = ''
   getTopDishes({ startDate, endDate, limit: 10 })
     .then((data) => {
       topDishes.value = data || []
     })
     .catch((error) => {
       topDishes.value = []
-      chartError.value = error.message
+      topError.value = error.message
     })
     .finally(() => {
-      chartLoading.value = false
+      topLoading.value = false
     })
 }
 
@@ -348,8 +336,8 @@ onMounted(() => {
         </el-form>
 
         <!-- 概览卡片：直接展示后端的 totalPaidOrderCount / totalPaidAmount -->
-        <div v-if="overviewLoading" v-loading="true" class="overview-loading" />
-        <el-alert v-else-if="overviewError" :title="overviewError" type="error" :closable="false" show-icon>
+        <div v-if="revenueLoading" v-loading="true" class="overview-loading" />
+        <el-alert v-else-if="revenueError" :title="revenueError" type="error" :closable="false" show-icon>
           <el-button size="small" type="primary" @click="loadReports">重新加载</el-button>
         </el-alert>
         <div v-else-if="reportOverview" class="overview-cards">
@@ -366,18 +354,22 @@ onMounted(() => {
         </div>
 
         <div class="report-charts">
+          <!-- 第一组：折线图（与概览卡片共用 /reports/daily-revenue，独立 loading/error） -->
           <div class="report-chart-box">
             <h4 class="section-subtitle">每日营业额趋势</h4>
-            <div v-if="chartLoading && dailyRecords.length === 0" v-loading="true" class="loading-block" />
-            <!-- 折线图数据（records）和热销数据分开判断错误，一个失败不影响另一个 -->
+            <div v-if="revenueLoading" v-loading="true" class="loading-block" />
+            <el-alert v-else-if="revenueError" :title="revenueError" type="error" :closable="false" show-icon>
+              <el-button size="small" type="primary" @click="loadReports">重新加载</el-button>
+            </el-alert>
             <template v-else>
               <DailyRevenueChart :records="dailyRecords" />
             </template>
           </div>
+          <!-- 第二组：柱状图（/reports/top-dishes，独立 loading/error，一组失败不影响另一组） -->
           <div class="report-chart-box">
-            <h4 class="section-subtitle">热销菜品 Top 10（按原价销售额排名）</h4>
-            <div v-if="chartLoading && topDishes.length === 0" v-loading="true" class="loading-block" />
-            <el-alert v-else-if="chartError" :title="chartError" type="error" :closable="false" show-icon>
+            <h4 class="section-subtitle">热销菜品 Top 10（按销量排名）</h4>
+            <div v-if="topLoading" v-loading="true" class="loading-block" />
+            <el-alert v-else-if="topError" :title="topError" type="error" :closable="false" show-icon>
               <el-button size="small" type="primary" @click="loadReports">重新加载</el-button>
             </el-alert>
             <template v-else>

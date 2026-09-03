@@ -1,16 +1,49 @@
 <script setup>
+// 登录页（最终收尾改造）：调用后端真实登录接口，不再允许任意账号进入。
+// 规则（docs/前端最终收尾文档第 6.1 节）：
+//   - 用户名可默认 admin，密码必须为空初始值（绝不自动填充密码）；
+//   - 请求期间禁用登录按钮，防止重复提交；
+//   - 失败时展示后端可读消息（账号密码错误、账号被停用等）。
 import { ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import { login } from '../auth/session'
 
 const router = useRouter()
-const username = ref('admin')
-const password = ref('demo123456')
+const route = useRoute()
 
-function handleLogin() {
-  // 第 1 天仅模拟登录，不做真实校验和鉴权
-  ElMessage.success('登录成功，欢迎进入演示系统')
-  router.push('/dashboard')
+const username = ref('admin')
+const password = ref('') // 密码初始为空，不得自动填充
+const submitting = ref(false) // 登录请求进行中，禁用按钮
+const errorMessage = ref('') // 登录失败时在页面显示的原因
+
+/**
+ * 点击登录：
+ * 1. 会话模块先保证拿到了 CSRF Token（没有会自动先请求 /auth/csrf）；
+ * 2. 调真实登录接口，成功后保存用户并重新获取 CSRF Token；
+ * 3. 按路由守卫带来的 redirect 跳回原目标页，没有则进首页。
+ */
+async function handleLogin() {
+  if (!username.value.trim() || !password.value) {
+    errorMessage.value = '请输入账号和密码'
+    return
+  }
+  submitting.value = true
+  errorMessage.value = ''
+  try {
+    await login(username.value.trim(), password.value)
+    ElMessage.success('登录成功')
+    // 回到登录前想访问的页面（路由守卫会带上 redirect 参数）
+    const redirect = route.query.redirect
+    router.push(typeof redirect === 'string' && redirect.startsWith('/') ? redirect : '/dashboard')
+  } catch (error) {
+    // 账号密码错误、账号停用、后端不可用等，都直接展示后端/工具给出的 message
+    errorMessage.value = error.message
+    // 登录失败后清空密码，避免下一人直接沿用上一人的输入
+    password.value = ''
+  } finally {
+    submitting.value = false
+  }
 }
 </script>
 
@@ -18,10 +51,18 @@ function handleLogin() {
   <div class="login-page">
     <el-card class="login-card">
       <h2 class="login-title">餐厅菜品销售与账目信息管理系统</h2>
-      <p class="login-tip">演示账号已自动填入，直接点击登录即可</p>
-      <el-form label-width="60px" @submit.prevent>
+      <p class="login-tip">请使用管理员分配的账号登录</p>
+      <el-alert
+        v-if="errorMessage"
+        :title="errorMessage"
+        type="error"
+        :closable="false"
+        show-icon
+        class="login-error"
+      />
+      <el-form label-width="60px" @submit.prevent="handleLogin">
         <el-form-item label="账号">
-          <el-input v-model="username" placeholder="请输入账号" />
+          <el-input v-model="username" placeholder="请输入账号" :disabled="submitting" />
         </el-form-item>
         <el-form-item label="密码">
           <el-input
@@ -29,15 +70,21 @@ function handleLogin() {
             type="password"
             placeholder="请输入密码"
             show-password
+            :disabled="submitting"
           />
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" class="login-button" @click="handleLogin">
+          <el-button
+            type="primary"
+            class="login-button"
+            :loading="submitting"
+            :disabled="submitting"
+            native-type="submit"
+          >
             登 录
           </el-button>
         </el-form-item>
       </el-form>
-      <p class="login-note">第 1 天使用模拟数据，后端接口尚未接入</p>
     </el-card>
   </div>
 </template>
@@ -70,14 +117,11 @@ function handleLogin() {
   margin-bottom: 20px;
 }
 
-.login-button {
-  width: 100%;
+.login-error {
+  margin-bottom: 16px;
 }
 
-.login-note {
-  text-align: center;
-  color: #c0c4cc;
-  font-size: 12px;
-  margin: 0;
+.login-button {
+  width: 100%;
 }
 </style>

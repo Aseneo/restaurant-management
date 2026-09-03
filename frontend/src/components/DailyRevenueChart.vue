@@ -1,10 +1,16 @@
 <script setup>
-// 每日营业额折线图（第 4 天新增）。
-// 职责：把后端 /reports/daily-revenue 返回的 records 画成折线图，
-// 数据全部来自后端（businessDate / paidAmount / paidOrderCount），前端不计算任何金额。
-// ECharts 生命周期要求（见第 4 天文档 8.3 节）：
-//   mounted 时初始化 → 数据变化时 setOption 更新（复用实例，不重复 init）→
-//   窗口缩放时 resize() → 组件卸载前移除监听并 dispose()，避免越用越卡。
+// 每日营业额折线图（最终收尾按图表修复合同重写生命周期）。
+// 数据全部来自后端 /reports/daily-revenue 的 records（businessDate / paidAmount /
+// paidOrderCount），前端不计算任何金额。
+//
+// 图表生命周期规则（docs/前端最终收尾文档第 9.1 节）：
+//   1. 用 ResizeObserver 监听容器真实尺寸——经营报表在隐藏页签里宽度为 0，
+//      切换页签后容器变大，Observer 会自动触发初始化/resize，不靠固定延时；
+//   2. 容器宽或高为 0 时绝不调用 echarts.init（否则报零宽度警告且画布不可见）；
+//   3. 数据清空（有 → 空）时销毁实例：此时模板的 v-if 会移除容器，
+//      旧实例若继续绑定已卸载节点，数据恢复后会画在“看不见”的旧画布上；
+//   4. 渲染前校验实例绑定的 DOM 是否仍是当前容器，不是则销毁重建（双保险）；
+//   5. 组件卸载时断开 Observer 并销毁实例，避免残留监听和内存。
 import * as echarts from 'echarts'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
@@ -18,13 +24,9 @@ const props = defineProps({
 
 const chartRef = ref(null)
 let chart = null // ECharts 实例存在普通变量里即可，不需要响应式
+let resizeObserver = null // 监听容器真实尺寸变化
 
-/**
- * 销毁当前实例。
- * 必须在数据清空时调用：空数据时模板的 v-if 会把图表容器从 DOM 中移除，
- * 如果旧实例仍绑定在被移除的节点上，数据恢复后 setOption 会画在“看不见”的旧画布上，
- * 页面表现为图表空白（这就是验收发现的边界问题）。
- */
+/** 销毁当前实例（“有 → 空 → 有”场景和卸载时都要调用） */
 function disposeChart() {
   if (chart) {
     chart.dispose()
@@ -37,21 +39,44 @@ function buildOption(records) {
   return {
     tooltip: {
       trigger: 'axis',
+      // 提示框限制在容器内，避免贴近边缘时被裁切看不全
+      confine: true,
       // 悬浮提示直接展示后端字段：日期、已支付订单数、营业额
       formatter(params) {
         const item = params[0]
         return `${item.name}<br/>已支付订单数：${item.data.count} 单<br/>营业额：￥${Number(item.data.value).toFixed(2)}`
       },
     },
-    grid: { left: 60, right: 24, top: 30, bottom: 30 },
+    grid: {
+      // containLabel 把坐标轴标签也算进留白，左右再额外留出呼吸空间，
+      // 避免 X 轴日期和 Y 轴金额与边缘或图形挤在一起
+      left: 16,
+      right: 24,
+      top: 24,
+      bottom: 8,
+      containLabel: true,
+    },
     xAxis: {
       type: 'category',
+      // boundaryGap 让两端留出半个类目宽度的空白：
+      // 只有一天数据时数据点不会贴在最左边，tooltip 也能完整弹出
+      boundaryGap: true,
       // 没有收入的日期后端也会返回 0 值记录，图上自然出现零点
       data: records.map((item) => item.businessDate),
+      axisLabel: {
+        // 日期较多时自动稀疏显示，避免相邻标签重叠
+        interval: 'auto',
+        hideOverlap: true,
+      },
     },
     yAxis: {
       type: 'value',
-      axisLabel: { formatter: (value) => `￥${value}` },
+      // 金额统一两位小数；hideOverlap 处理极端情况下的标签重叠
+      axisLabel: {
+        formatter: (value) => `￥${Number(value).toFixed(2)}`,
+        hideOverlap: true,
+      },
+      splitNumber: 4,
     },
     series: [
       {
@@ -65,9 +90,12 @@ function buildOption(records) {
   }
 }
 
-/** 首次渲染：容器已在 DOM 中（v-if 保证有数据时才显示），初始化并填充数据 */
-async function renderChart() {
-  if (!chartRef.value) return
+/** 初始化并渲染图表；调用前提是容器已在 DOM 中且尺寸大于 0 */
+function renderChart() {
+  // 零尺寸保护：隐藏页签里容器宽高为 0，此时初始化只会得到不可见画布
+  if (!chartRef.value || chartRef.value.clientWidth === 0 || chartRef.value.clientHeight === 0) {
+    return
+  }
   // 双保险：实例存在但绑定的是已被 v-if 移除的旧节点时，先销毁再重建
   if (chart && chart.getDom() !== chartRef.value) {
     disposeChart()
@@ -78,7 +106,7 @@ async function renderChart() {
   chart.setOption(buildOption(props.records))
 }
 
-// 数据由父页面异步加载，首次到达时容器刚出现，需要 nextTick 等 DOM 更新完成
+// 数据由父页面异步加载；有数据时等容器渲染完成再画，无数据时销毁实例
 watch(
   () => props.records,
   async (records) => {
@@ -86,7 +114,6 @@ watch(
       await nextTick()
       renderChart()
     } else {
-      // 数据被清空（如筛选失败）时销毁实例，让 v-if 移除容器后不留悬空绑定
       disposeChart()
     }
   },
@@ -96,17 +123,27 @@ onMounted(() => {
   if (props.records.length > 0) {
     renderChart()
   }
-  // 窗口尺寸变化时让图表自适应容器宽度
-  window.addEventListener('resize', handleResize)
+  // ResizeObserver：容器尺寸从 0（隐藏页签）变为正常，或窗口缩放、
+  // 布局变化时触发；尺寸不为 0 时初始化或 resize，让图表始终贴合容器
+  resizeObserver = new ResizeObserver(() => {
+    if (!chartRef.value || chartRef.value.clientWidth === 0 || chartRef.value.clientHeight === 0) {
+      return
+    }
+    if (!chart) {
+      renderChart()
+    } else {
+      chart.resize()
+    }
+  })
+  if (chartRef.value) {
+    resizeObserver.observe(chartRef.value)
+  }
 })
 
-function handleResize() {
-  chart?.resize()
-}
-
 onBeforeUnmount(() => {
-  // 卸载前必须移除监听并销毁实例，否则切换页面后会残留监听和内存
-  window.removeEventListener('resize', handleResize)
+  // 卸载前必须断开 Observer 并销毁实例，否则切换页面后残留监听和内存
+  resizeObserver?.disconnect()
+  resizeObserver = null
   disposeChart()
 })
 </script>
