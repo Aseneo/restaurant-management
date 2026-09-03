@@ -1,5 +1,6 @@
 package com.example.restaurant_backend.entity;
 
+import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
@@ -45,6 +46,20 @@ public class Dish {
 
     /** 菜品描述，长度上限 255 字符，可为空。 */
     private String description;
+
+    /**
+     * 菜品图片地址（追加开发 §6.1）：可为空，最长 255 字符。
+     * 只保存站内相对地址（如 /dishes/xxx.webp）或合法 URL 字符串，不处理上传与存储；
+     * 为空时前端显示默认图。
+     */
+    @Column(length = 255)
+    private String imageUrl;
+
+    /**
+     * 是否店长推荐（追加开发 §6.1）：Boolean 而非 boolean，是为了兼容"旧数据行为空"——
+     * 数据库已有菜品在加列时读出的 NULL 由 DTO 组装层安全补为 false，不会因为空值导致启动或查询失败。
+     */
+    private Boolean recommended;
 
     public Long getId() {
         return id;
@@ -92,5 +107,22 @@ public class Dish {
 
     public void setDescription(String description) {
         this.description = description;
+    }
+
+    public String getImageUrl() {
+        return imageUrl;
+    }
+
+    public void setImageUrl(String imageUrl) {
+        this.imageUrl = imageUrl;
+    }
+
+    /** 推荐标记：可能为 null（旧数据），调用方（DTO 组装）按 false 处理。 */
+    public Boolean getRecommended() {
+        return recommended;
+    }
+
+    public void setRecommended(Boolean recommended) {
+        this.recommended = recommended;
     }
 }

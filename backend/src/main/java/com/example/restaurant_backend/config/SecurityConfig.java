@@ -110,6 +110,12 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET,
                                 "/api/v1/categories", "/api/v1/dishes", "/api/v1/tables")
                         .hasAnyRole("ADMIN", "CASHIER")
+                        // 亮点菜单是收银员展示给顾客的点餐界面数据，ADMIN/CASHIER 均可读（追加开发 §9）
+                        .requestMatchers(HttpMethod.GET, "/api/v1/menu/highlights")
+                        .hasAnyRole("ADMIN", "CASHIER")
+                        // 桌台维护（新增/编辑/启停）仅管理员（追加开发 §9）
+                        .requestMatchers(HttpMethod.POST, "/api/v1/tables").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/tables/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/v1/dishes").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/v1/dishes/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/v1/dishes/**").hasRole("ADMIN")

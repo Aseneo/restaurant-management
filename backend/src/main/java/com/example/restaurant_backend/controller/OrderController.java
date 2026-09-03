@@ -6,6 +6,7 @@ import com.example.restaurant_backend.dto.OpenOrderRequest;
 import com.example.restaurant_backend.dto.OrderItemRequest;
 import com.example.restaurant_backend.dto.OrderResponse;
 import com.example.restaurant_backend.dto.OrderSummaryResponse;
+import com.example.restaurant_backend.dto.SubmitOrderRequest;
 import com.example.restaurant_backend.dto.VoidOrderRequest;
 import com.example.restaurant_backend.entity.OrderStatus;
 import com.example.restaurant_backend.service.OrderService;
@@ -51,6 +52,19 @@ public class OrderController {
     @PostMapping("/open")
     public ApiResponse<OrderResponse> openOrder(@Valid @RequestBody OpenOrderRequest request) {
         return ApiResponse.success(orderService.openOrder(request));
+    }
+
+    /**
+     * POST /api/v1/orders/submit
+     * 整单提交（追加开发文档 §5.1）：顾客选好餐桌和菜品后一次性提交，
+     * 后端在同一个事务里创建 OPEN 待支付订单、写入全部明细快照并把餐桌改为 DINING。
+     * 请求体只允许 { tableId, items: [ { dishId, quantity, remark } ] }，
+     * 金额一律由后端按数据库菜品价格计算；@Valid 触发 items 非空与数量/备注校验。
+     * 说明：与 /open 的区别——/open 只创建空开台订单，/submit 立即带上完整预结清单。
+     */
+    @PostMapping("/submit")
+    public ApiResponse<OrderResponse> submitOrder(@Valid @RequestBody SubmitOrderRequest request) {
+        return ApiResponse.success(orderService.submitOrder(request));
     }
 
     /**

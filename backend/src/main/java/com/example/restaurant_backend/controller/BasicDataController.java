@@ -3,7 +3,6 @@ package com.example.restaurant_backend.controller;
 import com.example.restaurant_backend.common.ApiResponse;
 import com.example.restaurant_backend.dto.DishRequest;
 import com.example.restaurant_backend.dto.DishResponse;
-import com.example.restaurant_backend.entity.DiningTable;
 import com.example.restaurant_backend.entity.DishCategory;
 import com.example.restaurant_backend.entity.DishStatus;
 import com.example.restaurant_backend.service.BasicDataService;
@@ -82,14 +81,5 @@ public class BasicDataController {
     public ApiResponse<Void> deleteDish(@PathVariable Long id) {
         basicDataService.deleteDish(id);
         return ApiResponse.success(null);
-    }
-
-    /**
-     * GET /api/v1/tables
-     * 查询全部餐桌，按桌号升序返回。
-     */
-    @GetMapping("/tables")
-    public ApiResponse<List<DiningTable>> listTables() {
-        return ApiResponse.success(basicDataService.listTables());
     }
 }
