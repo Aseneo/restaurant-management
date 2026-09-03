@@ -3,8 +3,8 @@
 //   - 图片统一放在 frontend/public/dishes/，页面只用相对地址 /dishes/xxx.webp；
 //   - 不引用网络外链，保证断网答辩可用；
 //   - 没有匹配到图片时使用默认图 default-dish.webp。
-// 素材来源：由 AI 文生图工具生成的演示素材（记录见 public/dishes/SOURCES.md），
-// 后续可用实拍图直接替换同名文件，页面代码不需要改动。
+// 素材来源：Wikimedia Commons、Pexels 与 Unsplash 的许可素材，
+// 作者、许可和裁切说明记录在 public/dishes/SOURCES.md。
 
 /** 默认菜品图（与素材规范文件名一致） */
 export const DEFAULT_DISH_IMAGE = '/dishes/default-dish.webp'
@@ -19,7 +19,10 @@ export const BUILT_IN_DISH_IMAGES = [
   { file: 'kung-pao-chicken.webp', label: '宫保鸡丁', keywords: ['宫保', 'kong pao', 'kung pao'] },
   { file: 'fish-flavored-pork.webp', label: '鱼香肉丝', keywords: ['鱼香'] },
   { file: 'tomato-eggs.webp', label: '番茄炒蛋', keywords: ['番茄', '西红柿'] },
-  { file: 'yangzhou-fried-rice.webp', label: '扬州炒饭', keywords: ['炒饭'] },
+  // 蛋炒饭必须放在扬州炒饭之前，并使用明确关键词，避免两者错误共用一张图。
+  { file: 'egg-fried-rice.webp', label: '蛋炒饭', keywords: ['蛋炒饭', '蛋炒飯'] },
+  { file: 'yangzhou-fried-rice.webp', label: '扬州炒饭', keywords: ['扬州炒饭', '揚州炒飯'] },
+  { file: 'disanxian.webp', label: '地三鲜', keywords: ['地三鲜', '地三鮮'] },
   { file: 'rice.webp', label: '米饭', keywords: ['米饭', '白饭', '米饭(小)', '米饭(大)'] },
   { file: 'cola.webp', label: '可乐', keywords: ['可乐', 'cola'] },
   { file: 'sour-plum-drink.webp', label: '酸梅汤', keywords: ['酸梅', '梅汤'] },

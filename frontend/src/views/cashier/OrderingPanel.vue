@@ -578,7 +578,7 @@ function handleHighlightAdd(highlight) {
 .ordering {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 20px;
 }
 
 .loading-block {
@@ -590,52 +590,54 @@ function handleHighlightAdd(highlight) {
 .ordering-header {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 24px;
   flex-wrap: wrap;
   background: #fffaf3;
   border: 1px solid #f0e3d0;
-  border-radius: 12px;
-  padding: 12px 16px;
+  border-radius: 16px;
+  padding: 18px 22px;
+  box-shadow: 0 6px 20px rgba(123, 70, 31, 0.06);
 }
 
 .brand {
   display: flex;
   flex-direction: column;
-  min-width: 120px;
+  min-width: 150px;
 }
 
 .brand-name {
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 700;
   color: #8c4a1f;
 }
 
 .brand-sub {
-  font-size: 12px;
+  margin-top: 3px;
+  font-size: 13px;
   color: #b08968;
 }
 
 .table-select-bar {
   flex: 1;
-  min-width: 260px;
+  min-width: 360px;
 }
 
 .bar-label {
-  font-size: 12px;
+  font-size: 13px;
   color: #b08968;
 }
 
 .table-strip {
   display: flex;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
   margin-top: 4px;
 }
 
 .mini-table {
-  min-width: 56px;
-  padding: 6px 10px;
-  border-radius: 8px;
+  min-width: 66px;
+  padding: 8px 12px;
+  border-radius: 10px;
   text-align: center;
   font-size: 13px;
   font-weight: 600;
@@ -666,63 +668,65 @@ function handleHighlightAdd(highlight) {
 }
 
 .search-input {
-  width: 180px;
+  width: 240px;
 }
 
-/* ---- 主体两列布局：主内容自适应，购物车固定约 340px ---- */
+/* ---- 主体两列布局：宽屏限制为四列菜单，避免卡片随屏幕无限缩小 ---- */
 .ordering-layout {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
   align-items: flex-start;
-  gap: 14px;
+  gap: 20px;
 }
 
 .ordering-main {
-  flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 20px;
 }
 
 /* ---- 推荐区：带缩略图的横向卡片 ---- */
 .section-title {
-  margin: 0 0 8px;
+  margin: 0 0 10px;
   color: #8c4a1f;
-  font-size: 14px;
+  font-size: 16px;
+  font-weight: 700;
 }
 
 .highlight-strip {
   display: flex;
-  gap: 10px;
+  gap: 12px;
   overflow-x: auto;
-  padding-bottom: 4px;
+  padding: 2px 2px 8px;
 }
 
 .highlight-card {
   display: flex;
   align-items: center;
-  gap: 8px;
-  width: 172px;
+  gap: 12px;
+  width: 220px;
   flex-shrink: 0;
   background: #fff;
   border: 1px solid #f0e3d0;
-  border-radius: 10px;
-  padding: 8px;
+  border-radius: 14px;
+  padding: 10px;
   cursor: pointer;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .highlight-card:hover {
   border-color: #d35400;
-  box-shadow: 0 2px 10px rgba(211, 84, 0, 0.12);
+  box-shadow: 0 6px 16px rgba(211, 84, 0, 0.12);
+  transform: translateY(-1px);
 }
 
 /* 缩略图固定比例裁切，保证一排卡片整齐 */
 .highlight-thumb {
   position: relative;
-  width: 56px;
-  height: 56px;
-  border-radius: 8px;
+  width: 76px;
+  height: 68px;
+  border-radius: 10px;
   overflow: hidden;
   flex-shrink: 0;
   background: #f5ede2;
@@ -758,7 +762,7 @@ function handleHighlightAdd(highlight) {
 }
 
 .highlight-name {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   color: #5f3a1c;
   /* 菜名过长截断，保持卡片一行整齐 */
@@ -768,28 +772,27 @@ function handleHighlightAdd(highlight) {
 }
 
 .highlight-sales {
-  margin-top: 2px;
-  font-size: 11px;
+  margin-top: 5px;
+  font-size: 12px;
   color: #b08968;
 }
 
 /* ---- 菜单区：左竖向分类 + 右菜品网格 ---- */
 .menu-area {
-  display: flex;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 16px;
   align-items: flex-start;
 }
 
 .category-side {
-  width: 96px;
-  flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
   background: #fffaf3;
   border: 1px solid #f0e3d0;
-  border-radius: 10px;
-  padding: 6px;
+  border-radius: 14px;
+  padding: 8px;
   position: sticky;
   top: 12px;
 }
@@ -797,9 +800,10 @@ function handleHighlightAdd(highlight) {
 .category-item {
   border: none;
   background: transparent;
-  padding: 10px 6px;
-  border-radius: 8px;
-  font-size: 13px;
+  min-height: 42px;
+  padding: 10px 8px;
+  border-radius: 9px;
+  font-size: 14px;
   color: #6b4a2b;
   cursor: pointer;
   text-align: center;
@@ -820,11 +824,11 @@ function handleHighlightAdd(highlight) {
   min-width: 0;
 }
 
-/* 桌面端 3—5 列自适应；网格列宽下限 190px，主区越宽列数越多 */
+/* 宽屏固定四列，卡片不会因超宽屏继续变小。 */
 .dish-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
 }
 
 .dish-card {
@@ -832,13 +836,16 @@ function handleHighlightAdd(highlight) {
   flex-direction: column;
   background: #fff;
   border: 1px solid #f0e3d0;
-  border-radius: 12px;
+  border-radius: 15px;
   overflow: hidden;
-  transition: box-shadow 0.15s ease;
+  min-width: 0;
+  box-shadow: 0 4px 14px rgba(91, 57, 31, 0.05);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
 }
 
 .dish-card:hover {
-  box-shadow: 0 4px 14px rgba(140, 74, 31, 0.14);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 24px rgba(140, 74, 31, 0.14);
 }
 
 /* 图片统一 4:3 比例 + cover 裁切 */
@@ -877,7 +884,8 @@ function handleHighlightAdd(highlight) {
   display: flex;
   flex-direction: column;
   flex: 1;
-  padding: 10px 12px 12px;
+  min-height: 118px;
+  padding: 13px 15px 15px;
 }
 
 .dish-name-row {
@@ -888,17 +896,22 @@ function handleHighlightAdd(highlight) {
 }
 
 .dish-name {
-  font-weight: 600;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 700;
   color: #303133;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 分类 / 销量：弱化展示 */
 .dish-meta {
   display: flex;
   gap: 8px;
-  font-size: 11px;
+  justify-content: space-between;
+  font-size: 12px;
   color: #c0a583;
-  margin-top: 2px;
+  margin-top: 5px;
 }
 
 .dish-bottom-row {
@@ -906,13 +919,13 @@ function handleHighlightAdd(highlight) {
   justify-content: space-between;
   align-items: center;
   margin-top: auto;
-  padding-top: 8px;
+  padding-top: 12px;
 }
 
 /* 价格是卡片上最突出的文字 */
 .dish-price {
   color: #c0392b;
-  font-size: 19px;
+  font-size: 21px;
   font-weight: 700;
 }
 
@@ -921,8 +934,10 @@ function handleHighlightAdd(highlight) {
   background: #d35400;
   color: #fff;
   border-radius: 999px;
-  padding: 5px 18px;
-  font-size: 13px;
+  min-width: 72px;
+  padding: 8px 20px;
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -942,8 +957,8 @@ function handleHighlightAdd(highlight) {
 }
 
 .step-button {
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
   border: none;
   background: transparent;
@@ -974,16 +989,18 @@ function handleHighlightAdd(highlight) {
   color: #5f3a1c;
 }
 
-/* ---- 右侧临时购物车：固定宽 340px，sticky 吸顶 ---- */
+/* ---- 右侧临时购物车：固定宽 360px，内容区独立滚动 ---- */
 .cart-panel {
-  width: 340px;
-  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 150px);
   background: #fff;
   border: 1px solid #f0e3d0;
-  border-radius: 12px;
-  padding: 12px;
+  border-radius: 16px;
+  padding: 18px;
   position: sticky;
   top: 12px;
+  box-shadow: 0 8px 24px rgba(91, 57, 31, 0.08);
   transition: transform 0.18s ease;
 }
 
@@ -995,9 +1012,10 @@ function handleHighlightAdd(highlight) {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 700;
   color: #5f3a1c;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
 }
 
 .cart-empty {
@@ -1005,15 +1023,17 @@ function handleHighlightAdd(highlight) {
 }
 
 .cart-list {
-  max-height: 400px;
+  min-height: 0;
+  max-height: none;
   overflow-y: auto;
+  padding-right: 4px;
 }
 
 .cart-item {
   display: flex;
   align-items: flex-start;
   gap: 6px;
-  padding: 8px 0;
+  padding: 11px 0;
   border-bottom: 1px dashed #f0e3d0;
 }
 
@@ -1023,7 +1043,8 @@ function handleHighlightAdd(highlight) {
 }
 
 .cart-item-name {
-  font-size: 14px;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .cart-item-price {
@@ -1076,6 +1097,8 @@ function handleHighlightAdd(highlight) {
   margin-top: 10px;
   background: #d35400;
   border-color: #d35400;
+  min-height: 42px;
+  font-weight: 600;
 }
 
 .submit-button:hover {
@@ -1089,21 +1112,29 @@ function handleHighlightAdd(highlight) {
   color: #909399;
 }
 
+/* 中等桌面保留两列主体，但菜单改为三列。 */
+@media (max-width: 1500px) {
+  .dish-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 /* ---- 窄窗口适配 ---- */
-@media (max-width: 1024px) {
+@media (max-width: 1100px) {
   /* 整体变单列：主内容在上，购物车落到下方（DOM 顺序即显示顺序） */
   .ordering-layout {
-    flex-direction: column;
-    align-items: stretch;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .cart-panel {
     width: 100%;
+    max-height: none;
     position: static;
   }
 
   /* 竖向分类变横向滚动条，节省纵向空间 */
   .menu-area {
+    display: flex;
     flex-direction: column;
   }
 
@@ -1117,6 +1148,48 @@ function handleHighlightAdd(highlight) {
   .category-item {
     flex-shrink: 0;
     padding: 8px 14px;
+  }
+}
+
+@media (max-width: 900px) {
+  .dish-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .ordering-header {
+    align-items: stretch;
+    padding: 16px;
+  }
+
+  .table-select-bar,
+  .search-input {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .dish-grid {
+    gap: 12px;
+  }
+
+  .dish-body {
+    padding: 10px 11px 12px;
+  }
+
+  .dish-price {
+    font-size: 18px;
+  }
+
+  .add-button {
+    min-width: 60px;
+    padding: 7px 14px;
+  }
+}
+
+@media (max-width: 520px) {
+  .dish-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>

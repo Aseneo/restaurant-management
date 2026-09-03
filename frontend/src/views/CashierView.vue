@@ -30,18 +30,41 @@ watch(activeTab, (tab) => {
 </script>
 
 <template>
-  <el-tabs v-model="activeTab" class="cashier-tabs">
-    <el-tab-pane label="顾客点餐" name="ordering">
-      <OrderingPanel @order-submitted="handleOrderSubmitted" @go-checkout="handleGoCheckout" />
-    </el-tab-pane>
-    <el-tab-pane label="收银结账" name="checkout" lazy>
-      <CheckoutPanel ref="checkoutPanelRef" />
-    </el-tab-pane>
-  </el-tabs>
+  <div class="cashier-shell">
+    <el-tabs v-model="activeTab" class="cashier-tabs">
+      <el-tab-pane label="顾客点餐" name="ordering">
+        <OrderingPanel @order-submitted="handleOrderSubmitted" @go-checkout="handleGoCheckout" />
+      </el-tab-pane>
+      <el-tab-pane label="收银结账" name="checkout" lazy>
+        <CheckoutPanel ref="checkoutPanelRef" />
+      </el-tab-pane>
+    </el-tabs>
+  </div>
 </template>
 
 <style scoped>
+.cashier-shell {
+  width: min(100%, 1560px);
+  margin: 0 auto;
+}
+
+.cashier-tabs :deep(.el-tabs__header) {
+  margin-bottom: 18px;
+}
+
 .cashier-tabs :deep(.el-tabs__item) {
-  font-size: 15px;
+  height: 46px;
+  padding: 0 22px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.cashier-tabs :deep(.el-tabs__item.is-active) {
+  color: #c84c0c;
+}
+
+.cashier-tabs :deep(.el-tabs__active-bar) {
+  height: 3px;
+  background: #d85a13;
 }
 </style>

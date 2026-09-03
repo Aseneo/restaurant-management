@@ -14,6 +14,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatAmount } from '../../utils/format'
+import { resolveDishImage } from '../../utils/dishImage'
 import { getDishes } from '../../api/basicData'
 import {
   addOrderItem,
@@ -410,7 +411,7 @@ function showLastReceipt() {
         :image-size="80"
       />
 
-      <el-table v-else :data="boardOrders" border stripe>
+      <el-table v-else :data="boardOrders" border stripe class="board-table">
         <el-table-column label="餐桌 / 区域" min-width="110">
           <template #default="{ row }">
             {{ row.tableNo }}<span v-if="row.area" class="area-text">（{{ row.area }}）</span>
@@ -468,8 +469,17 @@ function showLastReceipt() {
               />
               <div class="add-dish-grid">
                 <div v-for="dish in filteredDishes" :key="dish.id" class="add-dish">
-                  <span class="add-dish-name">{{ dish.name }}</span>
-                  <span class="add-dish-price">￥{{ formatAmount(dish.salePrice) }}</span>
+                  <img
+                    class="add-dish-image"
+                    :src="resolveDishImage(dish.imageUrl, dish.name)"
+                    :alt="dish.name"
+                    loading="lazy"
+                    @error="$event.currentTarget.src = '/dishes/default-dish.webp'"
+                  />
+                  <span class="add-dish-info">
+                    <span class="add-dish-name">{{ dish.name }}</span>
+                    <span class="add-dish-price">￥{{ formatAmount(dish.salePrice) }}</span>
+                  </span>
                   <el-button
                     size="small"
                     type="primary"
@@ -656,8 +666,39 @@ function showLastReceipt() {
 </template>
 
 <style scoped>
+.checkout {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.checkout :deep(.el-card) {
+  border-color: #eee0ce;
+  border-radius: 16px;
+  box-shadow: 0 7px 22px rgba(91, 57, 31, 0.06);
+}
+
+.checkout :deep(.el-card__header) {
+  padding: 17px 20px;
+  background: linear-gradient(90deg, #fffaf3, #fff);
+  border-bottom-color: #f1e4d4;
+}
+
+.checkout :deep(.el-card__body) {
+  padding: 20px;
+}
+
+.checkout :deep(.el-button--primary) {
+  --el-button-bg-color: #d35400;
+  --el-button-border-color: #d35400;
+  --el-button-hover-bg-color: #e56b20;
+  --el-button-hover-border-color: #e56b20;
+}
+
 .card-title {
-  font-weight: 600;
+  color: #4f321d;
+  font-size: 17px;
+  font-weight: 700;
 }
 
 .card-header {
@@ -676,10 +717,30 @@ function showLastReceipt() {
   height: 280px;
 }
 
+.board-table {
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.board-table :deep(th.el-table__cell) {
+  height: 48px;
+  background: #fff8ef;
+  color: #74553c;
+  font-weight: 600;
+}
+
+.board-table :deep(td.el-table__cell) {
+  height: 58px;
+}
+
+.board-table :deep(.cell) {
+  line-height: 1.5;
+}
+
 .order-editor {
-  margin-top: 16px;
-  display: flex;
-  gap: 16px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 20px;
   align-items: flex-start;
 }
 
@@ -689,8 +750,9 @@ function showLastReceipt() {
 }
 
 .editor-right {
-  width: 420px;
-  flex-shrink: 0;
+  min-width: 0;
+  position: sticky;
+  top: 12px;
 }
 
 .table-tag {
@@ -702,40 +764,67 @@ function showLastReceipt() {
 }
 
 .add-search {
-  margin-bottom: 10px;
+  margin-bottom: 14px;
 }
 
 .add-dish-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(3, minmax(220px, 1fr));
+  gap: 12px;
 }
 
 .add-dish {
   display: flex;
   align-items: center;
-  gap: 6px;
-  border: 1px solid #ebeef5;
-  border-radius: 8px;
-  padding: 6px 8px;
+  gap: 10px;
+  min-width: 0;
+  border: 1px solid #eee0ce;
+  border-radius: 12px;
+  padding: 8px;
+  background: #fffdf9;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.add-dish:hover {
+  border-color: #d98a53;
+  box-shadow: 0 5px 14px rgba(140, 74, 31, 0.1);
+}
+
+.add-dish-image {
+  width: 72px;
+  height: 58px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  object-fit: cover;
+}
+
+.add-dish-info {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
 }
 
 .add-dish-name {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
+  color: #4f321d;
+  font-size: 14px;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .add-dish-price {
-  font-size: 12px;
-  color: #f56c6c;
+  font-size: 15px;
+  font-weight: 700;
+  color: #c84312;
 }
 
 .order-meta {
   display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
   justify-content: space-between;
   font-size: 12px;
   color: #909399;
@@ -743,7 +832,8 @@ function showLastReceipt() {
 }
 
 .cart-list {
-  max-height: 380px;
+  max-height: calc(100vh - 390px);
+  min-height: 0;
   overflow-y: auto;
 }
 
@@ -751,8 +841,8 @@ function showLastReceipt() {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 0;
-  border-bottom: 1px dashed #ebeef5;
+  padding: 11px 0;
+  border-bottom: 1px dashed #ead9c5;
 }
 
 .cart-item-info {
@@ -761,7 +851,9 @@ function showLastReceipt() {
 }
 
 .cart-item-name {
-  font-size: 14px;
+  color: #4f321d;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .cart-item-price {
@@ -792,7 +884,7 @@ function showLastReceipt() {
 }
 
 .cart-footer {
-  border-top: 1px solid #ebeef5;
+  border-top: 1px solid #ead9c5;
   padding-top: 12px;
   margin-top: 12px;
 }
@@ -805,26 +897,29 @@ function showLastReceipt() {
 }
 
 .cart-total {
-  color: #f56c6c;
-  font-size: 18px;
+  color: #c84312;
+  font-size: 20px;
 }
 
 .checkout-button {
   width: 100%;
+  min-height: 42px;
+  font-weight: 600;
 }
 
 .checkout-summary {
-  background: #f5f7fa;
-  border-radius: 6px;
-  padding: 12px;
+  background: #fff8ef;
+  border: 1px solid #f0dfca;
+  border-radius: 10px;
+  padding: 14px;
   margin-bottom: 16px;
   display: grid;
   gap: 6px;
 }
 
 .checkout-preview {
-  color: #f56c6c;
-  font-size: 16px;
+  color: #c84312;
+  font-size: 18px;
 }
 
 .checkout-hint {
@@ -833,14 +928,35 @@ function showLastReceipt() {
   margin-left: 4px;
 }
 
+@media (max-width: 1500px) {
+  .add-dish-grid {
+    grid-template-columns: repeat(2, minmax(220px, 1fr));
+  }
+}
+
 /* 窄窗口：改单区域改为纵向排列 */
-@media (max-width: 1000px) {
+@media (max-width: 1100px) {
   .order-editor {
-    flex-direction: column;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .editor-right {
     width: 100%;
+    position: static;
+  }
+
+  .cart-list {
+    max-height: 420px;
+  }
+}
+
+@media (max-width: 700px) {
+  .checkout :deep(.el-card__body) {
+    padding: 14px;
+  }
+
+  .add-dish-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 </style>
