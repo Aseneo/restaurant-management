@@ -106,12 +106,14 @@ function renderChart() {
   chart.setOption(buildOption(props.records))
 }
 
-// 数据由父页面异步加载；有数据时等容器渲染完成再画，无数据时销毁实例
+// 数据由父页面异步加载；有数据时先补绑 Observer（容器可能刚由 v-if 创建），
+// 等容器渲染完成后再画；无数据时销毁实例
 watch(
   () => props.records,
   async (records) => {
     if (records.length > 0) {
       await nextTick()
+      observeContainer()
       renderChart()
     } else {
       disposeChart()
@@ -123,22 +125,34 @@ onMounted(() => {
   if (props.records.length > 0) {
     renderChart()
   }
-  // ResizeObserver：容器尺寸从 0（隐藏页签）变为正常，或窗口缩放、
-  // 布局变化时触发；尺寸不为 0 时初始化或 resize，让图表始终贴合容器
-  resizeObserver = new ResizeObserver(() => {
-    if (!chartRef.value || chartRef.value.clientWidth === 0 || chartRef.value.clientHeight === 0) {
-      return
-    }
-    if (!chart) {
-      renderChart()
-    } else {
-      chart.resize()
-    }
-  })
+  observeContainer()
+})
+
+/**
+ * 把 ResizeObserver 绑定到当前容器。
+ * 数据是异步到达的：组件挂载时 records 通常为空，chartRef 还是 null，
+ * 没有可监听的元素；容器要等数据返回、v-if 渲染后才出现。
+ * 所以每次数据到达后都要补绑一次（observe 同一元素重复调用是幂等的）。
+ * 这样即使 renderChart 因容器宽度为 0（隐藏页签）提前返回，
+ * 页签变为可见时 Observer 也会触发初始化。
+ */
+function observeContainer() {
+  if (!resizeObserver) {
+    resizeObserver = new ResizeObserver(() => {
+      if (!chartRef.value || chartRef.value.clientWidth === 0 || chartRef.value.clientHeight === 0) {
+        return
+      }
+      if (!chart) {
+        renderChart()
+      } else {
+        chart.resize()
+      }
+    })
+  }
   if (chartRef.value) {
     resizeObserver.observe(chartRef.value)
   }
-})
+}
 
 onBeforeUnmount(() => {
   // 卸载前必须断开 Observer 并销毁实例，否则切换页面后残留监听和内存

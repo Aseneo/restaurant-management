@@ -6,6 +6,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import AppSidebar from '../components/AppSidebar.vue'
 import { changeMyPassword, getCurrentUser, logout } from '../auth/session'
+import { confirmPasswordRules, newPasswordRules } from '../utils/validators'
 
 const router = useRouter()
 const route = useRoute()
@@ -52,26 +53,11 @@ const passwordForm = reactive({
   confirmPassword: '',
 })
 
-// 校验规则：三项必填，新密码至少 6 位，确认密码必须与新密码一致
+// 校验规则：三项必填；新密码策略与后端一致（8-64 位且同时包含字母和数字）
 const passwordRules = {
   currentPassword: [{ required: true, message: '请输入原密码', trigger: 'blur' }],
-  newPassword: [
-    { required: true, message: '请输入新密码', trigger: 'blur' },
-    { min: 6, message: '新密码至少 6 位', trigger: 'blur' },
-  ],
-  confirmPassword: [
-    { required: true, message: '请再次输入新密码', trigger: 'blur' },
-    {
-      validator: (rule, value, callback) => {
-        if (value !== passwordForm.newPassword) {
-          callback(new Error('两次输入的新密码不一致'))
-        } else {
-          callback()
-        }
-      },
-      trigger: 'blur',
-    },
-  ],
+  newPassword: newPasswordRules,
+  confirmPassword: confirmPasswordRules(() => passwordForm.newPassword),
 }
 
 function openPasswordDialog() {
