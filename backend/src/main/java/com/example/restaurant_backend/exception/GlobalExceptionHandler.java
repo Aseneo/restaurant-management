@@ -62,6 +62,18 @@ public class GlobalExceptionHandler {
         return errorResponse(HttpStatus.NOT_FOUND, 404, e.getMessage());
     }
 
+    /** 当前会话已失效或对应账号已停用时返回统一 401。 */
+    @ExceptionHandler(UnauthorizedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleUnauthorized(UnauthorizedException e) {
+        return errorResponse(HttpStatus.UNAUTHORIZED, 401, e.getMessage());
+    }
+
+    /** 违反账号唯一性、最后管理员保护等业务约束时返回统一 409。 */
+    @ExceptionHandler(BusinessConflictException.class)
+    public ResponseEntity<ApiResponse<Void>> handleConflict(BusinessConflictException e) {
+        return errorResponse(HttpStatus.CONFLICT, 409, e.getMessage());
+    }
+
     /**
      * 业务规则冲突（如同一分类下重名菜品）。
      * 不是数据库异常，而是 Service 层的主动校验失败，返回清楚的中文提示。
