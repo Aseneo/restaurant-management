@@ -8,7 +8,7 @@
 //   2. 金额（原价/优惠/实收）全部直接展示后端字段，前端不做计算。
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { formatAmount } from '../mock/restaurantData'
+import { formatAmount } from '../utils/format'
 import { getTables } from '../api/basicData'
 import { getOrder, listOrders } from '../api/order'
 

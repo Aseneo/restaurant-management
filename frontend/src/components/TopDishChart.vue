@@ -1,10 +1,14 @@
 <script setup>
-// 热销菜品横向柱状图（第 4 天新增）。
-// 职责：把后端 /reports/top-dishes 返回的列表画成横向柱状图——
+// 热销菜品横向柱状图（最终收尾按图表修复合同重写生命周期）。
 // 横向布局让中文菜名完整显示，不容易重叠。
-// quantity 是销量、salesAmount 是按快照原价统计的销售额（不含优惠），
+// quantity 是销量、salesAmount 是后端按快照原价统计的销售额，
 // 全部由后端计算返回，前端不做任何排行或汇总计算。
-// ECharts 生命周期与 DailyRevenueChart 相同：单实例复用、resize、卸载 dispose。
+//
+// 生命周期规则与 DailyRevenueChart 相同：ResizeObserver、零尺寸保护、
+// 数据清空销毁实例、渲染前校验容器绑定、卸载时清理。
+//
+// 尺寸修复：容器高度按菜品数量动态增加（每行约 40px，外加坐标区留白），
+// 少量数据也有合理最小高度——Top 2 和 Top 10 都不会挤在一起。
 import * as echarts from 'echarts'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
@@ -17,18 +21,40 @@ const props = defineProps({
 
 const chartRef = ref(null)
 let chart = null
+let resizeObserver = null
 
-/**
- * 销毁当前实例。
- * 必须在数据清空时调用：空数据时模板的 v-if 会把图表容器从 DOM 中移除，
- * 如果旧实例仍绑定在被移除的节点上，数据恢复后 setOption 会画在“看不见”的旧画布上，
- * 页面表现为图表空白（这就是验收发现的边界问题）。
- */
+/** 销毁当前实例（“有 → 空 → 有”场景和卸载时都要调用） */
 function disposeChart() {
   if (chart) {
     chart.dispose()
     chart = null
   }
+}
+
+/**
+ * 图表容器高度：按菜品数量动态计算。
+ * 每个菜名一行约 40px；坐标区（轴名、刻度）另需约 90px；最少 240px 保证可读。
+ * 高度随数据变化，所以绑定在模板的 :style 上，容器真正变化后 Observer 会触发 resize。
+ */
+const chartHeight = ref(240)
+
+function updateChartHeight() {
+  chartHeight.value = Math.max(240, props.dishes.length * 40 + 90)
+}
+
+/** 初始化并渲染图表；调用前提是容器已在 DOM 中且尺寸大于 0 */
+function renderChart() {
+  // 零尺寸保护：隐藏页签里容器宽或高为 0，此时初始化只会得到不可见画布
+  if (!chartRef.value || chartRef.value.clientWidth === 0 || chartRef.value.clientHeight === 0) {
+    return
+  }
+  if (chart && chart.getDom() !== chartRef.value) {
+    disposeChart()
+  }
+  if (!chart) {
+    chart = echarts.init(chartRef.value)
+  }
+  chart.setOption(buildOption(props.dishes))
 }
 
 /** 根据后端排行数据组装横向柱状图配置 */
@@ -37,28 +63,48 @@ function buildOption(dishes) {
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
-      // 悬浮提示展示销量与原价销售额，注明“按原价”，避免误解为实收金额
+      // 限制提示框在容器内，避免贴边被裁切
+      confine: true,
+      // 悬浮提示展示销量与后端统计的销售额（按下单原价口径，仅作参考数据展示）
       formatter(params) {
         const item = params[0]
-        return `${item.name}<br/>销量：${item.data.count} 份<br/>原价销售额：￥${Number(item.data.amount).toFixed(2)}`
+        return `${item.name}<br/>销量：${item.data.count} 份<br/>销售额（按下单原价）：￥${Number(item.data.amount).toFixed(2)}`
       },
     },
-    grid: { left: 100, right: 40, top: 20, bottom: 30 },
+    grid: {
+      // containLabel 把左侧菜名和底部刻度都算进绘图区留白，
+      // 菜名再长也不会被裁切或与柱条重叠
+      left: 8,
+      right: 40,
+      top: 8,
+      bottom: 8,
+      containLabel: true,
+    },
     xAxis: {
       type: 'value',
       name: '销量（份）',
+      // 轴名放在刻度外侧右端，避免与柱条或刻度挤在一起
+      nameGap: 14,
+      nameTextStyle: { color: '#909399' },
+      minInterval: 1, // 销量是整数，避免出现 0.5 之类的刻度
     },
     yAxis: {
       type: 'category',
       // 后端已按销量从高到低排序；inverse 让第一名显示在最上面
       data: dishes.map((dish) => dish.dishName),
       inverse: true,
+      axisLabel: {
+        // 菜名过长时截断并加省略号，完整名称看 tooltip，避免挤压绘图区
+        width: 90,
+        overflow: 'truncate',
+        hideOverlap: true,
+      },
     },
     series: [
       {
         name: '销量',
         type: 'bar',
-        barMaxWidth: 24,
+        barMaxWidth: 22,
         data: dishes.map((dish) => ({
           value: dish.quantity,
           count: dish.quantity,
@@ -69,58 +115,56 @@ function buildOption(dishes) {
   }
 }
 
-/** 首次渲染：初始化实例并填充数据（容器由 v-if 保证存在） */
-async function renderChart() {
-  if (!chartRef.value) return
-  // 双保险：实例存在但绑定的是已被 v-if 移除的旧节点时，先销毁再重建
-  if (chart && chart.getDom() !== chartRef.value) {
-    disposeChart()
-  }
-  if (!chart) {
-    chart = echarts.init(chartRef.value)
-  }
-  chart.setOption(buildOption(props.dishes))
-}
-
-// 父页面异步加载数据，首次到达时等 DOM 更新后再初始化
+// 数据由父页面异步加载；有数据时先按数量调整容器高度，等 DOM 更新后再画
 watch(
   () => props.dishes,
   async (dishes) => {
     if (dishes.length > 0) {
+      updateChartHeight()
       await nextTick()
       renderChart()
     } else {
-      // 数据被清空（如筛选失败）时销毁实例，让 v-if 移除容器后不留悬空绑定
       disposeChart()
     }
   },
 )
 
-function handleResize() {
-  chart?.resize()
-}
-
 onMounted(() => {
   if (props.dishes.length > 0) {
+    updateChartHeight()
     renderChart()
   }
-  window.addEventListener('resize', handleResize)
+  // ResizeObserver：页签从隐藏变为可见、窗口缩放时自动初始化或贴合容器
+  resizeObserver = new ResizeObserver(() => {
+    if (!chartRef.value || chartRef.value.clientWidth === 0 || chartRef.value.clientHeight === 0) {
+      return
+    }
+    if (!chart) {
+      renderChart()
+    } else {
+      chart.resize()
+    }
+  })
+  if (chartRef.value) {
+    resizeObserver.observe(chartRef.value)
+  }
 })
 
 onBeforeUnmount(() => {
-  window.removeEventListener('resize', handleResize)
+  resizeObserver?.disconnect()
+  resizeObserver = null
   disposeChart()
 })
 </script>
 
 <template>
-  <div v-if="dishes.length > 0" ref="chartRef" class="chart" />
+  <div v-if="dishes.length > 0" ref="chartRef" class="chart" :style="{ height: `${chartHeight}px` }" />
   <el-empty v-else description="所选日期范围内没有菜品销量数据" :image-size="80" />
 </template>
 
 <style scoped>
 .chart {
   width: 100%;
-  height: 300px;
+  /* 高度由组件按数据量动态计算后内联绑定，这里不写死 */
 }
 </style>
