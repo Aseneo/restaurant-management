@@ -29,6 +29,18 @@ const router = createRouter({
           name: 'dishes',
           component: () => import('../views/DishManagementView.vue'),
         },
+        {
+          // 第 4 天新增：历史订单查询与只读详情
+          path: 'orders',
+          name: 'orders',
+          component: () => import('../views/OrderHistoryView.vue'),
+        },
+        {
+          // 第 4 天新增：收入账目、日结、经营报表
+          path: 'business',
+          name: 'business',
+          component: () => import('../views/BusinessView.vue'),
+        },
       ],
     },
   ],
