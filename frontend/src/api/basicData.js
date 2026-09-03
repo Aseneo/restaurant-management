@@ -67,6 +67,8 @@ export function createTable(data) {
 
 /**
  * 编辑餐桌（桌号、容量、区域；启用/停用也走本接口）。
+ * 合同要求：PUT 必须携带该桌台当前的 enabled 值——编辑已停用桌台时若漏传，
+ * 后端会按启用处理，导致停用桌台被意外启用；独立启停操作显式发送目标 enabled。
  * @param {number} id 餐桌 id
  * @param {object} data { tableNo, capacity, area, enabled }
  */

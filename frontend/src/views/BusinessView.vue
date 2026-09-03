@@ -208,6 +208,8 @@ onMounted(() => {
 // =====================================================================
 
 // ---------- 月度经营汇总（/reports/monthly-summary，实时汇总而非月结归档） ----------
+// 响应字段以后端追加开发合同为准：operatingDayCount / originalAmount / discountAmount /
+// paidAmount / averageOrderAmount / paymentBreakdown（支付方式数组）等。
 // 月份选择器默认当前月；从 formatDate 的 yyyy-MM-dd 截取 yyyy-MM
 const monthlyMonth = ref(formatDate(new Date()).slice(0, 7))
 const monthlyData = ref(null)
@@ -310,11 +312,11 @@ async function loadDishSales() {
   }
 }
 
-// 菜品行标签（文档 11.3 节）：排名直接用后端 rank，不在前端重排；
+// 菜品行标签（文档 11.3 节）：排名 salesRank 直接用后端值，不在前端重排；
 // 热销 = 后端排名前 10 且销量大于 0；零销量 = 销量为 0（滞销识别），
 // 不自造“低销量”的具体阈值，避免编造口径。
 function isHotDish(row) {
-  return row.rank <= 10 && Number(row.quantity) > 0
+  return row.salesRank <= 10 && Number(row.quantity) > 0
 }
 
 // ---------- 支付方式构成（/reports/payment-breakdown，环形图 + 明细表） ----------
@@ -562,18 +564,23 @@ async function loadPaymentBreakdown() {
         <el-empty v-else-if="!monthlyData" description="暂无数据" :image-size="80" />
         <template v-else>
           <!-- 页面名称是“月度经营汇总”（实时汇总），不是“正式月结归档”（文档 11.1 节） -->
+          <!--
+            月度经营汇总字段以后端追加开发合同为准：
+            operatingDayCount 营业天数 / paidAmount 实收金额 /
+            averageOrderAmount 客单均价 / paymentBreakdown 支付方式数组。
+          -->
           <el-descriptions :column="4" border size="small" :title="`${monthlyData.month || monthlyMonth} 月度经营汇总`">
-            <el-descriptions-item label="营业天数">{{ monthlyData.businessDayCount }}</el-descriptions-item>
+            <el-descriptions-item label="营业天数">{{ monthlyData.operatingDayCount }}</el-descriptions-item>
             <el-descriptions-item label="已支付订单数">{{ monthlyData.paidOrderCount }}</el-descriptions-item>
             <el-descriptions-item label="原价金额">￥{{ formatAmount(monthlyData.originalAmount) }}</el-descriptions-item>
             <el-descriptions-item label="优惠金额">￥{{ formatAmount(monthlyData.discountAmount) }}</el-descriptions-item>
-            <el-descriptions-item label="实收金额">￥{{ formatAmount(monthlyData.receivableAmount) }}</el-descriptions-item>
-            <el-descriptions-item label="客单均价">￥{{ formatAmount(monthlyData.avgOrderAmount) }}</el-descriptions-item>
+            <el-descriptions-item label="实收金额">￥{{ formatAmount(monthlyData.paidAmount) }}</el-descriptions-item>
+            <el-descriptions-item label="客单均价">￥{{ formatAmount(monthlyData.averageOrderAmount) }}</el-descriptions-item>
             <el-descriptions-item label="已日结天数">{{ monthlyData.settledDayCount }}</el-descriptions-item>
           </el-descriptions>
 
           <h4 class="section-subtitle">支付方式明细（含零数据渠道）</h4>
-          <el-table :data="monthlyData.payments || []" border stripe size="small">
+          <el-table :data="monthlyData.paymentBreakdown || []" border stripe size="small">
             <el-table-column label="支付方式" min-width="140">
               <template #default="{ row }">{{ paymentMethodLabel(row.paymentMethod) }}</template>
             </el-table-column>
@@ -633,7 +640,8 @@ async function loadPaymentBreakdown() {
               <el-table-column prop="categoryName" label="分类" min-width="110" />
               <el-table-column prop="quantity" label="销量" width="90" align="center" />
               <el-table-column label="原价销售额" width="130" align="right">
-                <template #default="{ row }">￥{{ formatAmount(row.salesAmount) }}</template>
+                <!-- 金额字段为后端合同固定的 originalSalesAmount（优惠前原价口径） -->
+                <template #default="{ row }">￥{{ formatAmount(row.originalSalesAmount) }}</template>
               </el-table-column>
             </el-table>
           </div>
@@ -684,12 +692,13 @@ async function loadPaymentBreakdown() {
         </el-alert>
         <el-empty v-else-if="dishSalesList.length === 0" description="所选条件下没有菜品销售数据" :image-size="80" />
         <el-table v-else :data="dishSalesList" border stripe size="small">
-          <el-table-column prop="rank" label="排名" width="70" align="center" />
+          <!-- 排名 salesRank 与金额 originalSalesAmount 均为后端合同固定字段，前端不重算 -->
+          <el-table-column prop="salesRank" label="排名" width="70" align="center" />
           <el-table-column prop="dishName" label="名称" min-width="130" />
           <el-table-column prop="categoryName" label="分类" width="100" />
           <el-table-column prop="quantity" label="销量" width="90" align="center" />
           <el-table-column label="原价销售额" width="130" align="right">
-            <template #default="{ row }">￥{{ formatAmount(row.salesAmount) }}</template>
+            <template #default="{ row }">￥{{ formatAmount(row.originalSalesAmount) }}</template>
           </el-table-column>
           <el-table-column label="当前状态" width="100">
             <template #default="{ row }">

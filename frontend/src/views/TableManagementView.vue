@@ -55,6 +55,9 @@ function statusLabel(status) {
 const dialogVisible = ref(false)
 const editingTableId = ref(null)
 const saveLoading = ref(false)
+// 被编辑桌台当前的启用状态：PUT 合同要求编辑时必须回传 enabled，
+// 否则后端可能把已停用的桌台意外重新启用（后端验收第 5 条）
+const editingEnabled = ref(true)
 
 // 表单字段与接口合同一致：tableNo / capacity / area。
 // enabled 不放进新增表单——新桌默认由后端设为启用；编辑弹窗里也不改它，
@@ -79,6 +82,8 @@ function openCreateDialog() {
 
 function openEditDialog(table) {
   editingTableId.value = table.id
+  // 记住当前启用状态，保存时原样回传给 PUT 接口
+  editingEnabled.value = table.enabled === true
   Object.assign(tableForm, {
     tableNo: table.tableNo,
     capacity: table.capacity,
@@ -93,14 +98,20 @@ async function handleSave() {
     ElMessage.warning('请输入桌号')
     return
   }
-  if (!tableForm.capacity || tableForm.capacity <= 0) {
-    ElMessage.warning('容量必须大于 0')
+  // 区域为后端合同必填字段，前端先拦截为空提交
+  if (!tableForm.area.trim()) {
+    ElMessage.warning('请输入区域（必填）')
+    return
+  }
+  // 容量范围由后端合同固定为 1—50
+  if (!tableForm.capacity || tableForm.capacity < 1 || tableForm.capacity > 50) {
+    ElMessage.warning('容量范围是 1—50')
     return
   }
 
   saveLoading.value = true
   try {
-    // area 为空时统一提交空字符串，由后端决定是否允许；前端不造“未分区”这种业务值
+    // area 必填（上面已校验），不再允许提交空字符串
     const payload = {
       tableNo: tableForm.tableNo.trim(),
       capacity: tableForm.capacity,
@@ -110,7 +121,8 @@ async function handleSave() {
       await createTable(payload)
       ElMessage.success('新增餐桌成功')
     } else {
-      await updateTable(editingTableId.value, payload)
+      // 编辑必须回传该桌台当前的 enabled，避免停用中的桌台被意外启用
+      await updateTable(editingTableId.value, { ...payload, enabled: editingEnabled.value })
       ElMessage.success('保存成功')
     }
     dialogVisible.value = false
@@ -265,10 +277,12 @@ onMounted(() => {
         <el-input v-model="tableForm.tableNo" placeholder="例如：A03" />
       </el-form-item>
       <el-form-item label="容量（人）">
-        <el-input-number v-model="tableForm.capacity" :min="1" :max="99" />
+        <!-- 容量范围由后端合同固定为 1—50 -->
+        <el-input-number v-model="tableForm.capacity" :min="1" :max="50" />
       </el-form-item>
       <el-form-item label="区域">
-        <el-input v-model="tableForm.area" placeholder="例如：大厅 / 包间，选填" />
+        <!-- 区域为后端合同必填字段 -->
+        <el-input v-model="tableForm.area" placeholder="必填，例如：大厅 / 包间" />
       </el-form-item>
     </el-form>
     <template #footer>

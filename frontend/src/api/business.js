@@ -87,7 +87,10 @@ export function getTopDishes(filters = {}) {
 /**
  * 月度经营汇总（GET /api/v1/reports/monthly-summary）。
  * 返回营业天数、订单数、原价/优惠/实收金额、客单均价、已日结天数和
- * 三种支付方式的订单数与金额——全部为后端实时统计结果。
+ * 支付方式构成——全部为后端实时统计结果。
+ * 字段名由后端追加开发合同固定：operatingDayCount（营业天数）、
+ * paidAmount（实收金额）、averageOrderAmount（客单均价）、
+ * paymentBreakdown（支付方式数组，含 paymentMethod/orderCount/amount）。
  * @param {string} month 月份，格式 yyyy-MM
  */
 export function getMonthlySummary(month) {
@@ -98,7 +101,8 @@ export function getMonthlySummary(month) {
 
 /**
  * 品类销售结构（GET /api/v1/reports/category-sales）。
- * 返回各分类的销量与原价销售额，供环形图和数据表展示。
+ * 返回各分类的销量与原价销售额，供环形图和数据表展示；
+ * 金额字段由合同固定为 originalSalesAmount（优惠前原价口径）。
  * @param {object} filters startDate / endDate 必填（yyyy-MM-dd）
  */
 export function getCategorySales(filters = {}) {
@@ -113,6 +117,7 @@ export function getCategorySales(filters = {}) {
  * 全量菜品销售明细（GET /api/v1/reports/dish-sales）。
  * 返回所有菜品（含零销量、停售、历史已删除）的销量与原价销售额排名，
  * 用于表格展示，不再只有 Top 10。
+ * 排名与金额字段由合同固定为 salesRank / originalSalesAmount。
  * @param {object} [filters] startDate / endDate / keyword / categoryId，均可选
  */
 export function getDishSales(filters = {}) {

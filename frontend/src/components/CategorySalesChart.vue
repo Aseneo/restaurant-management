@@ -1,6 +1,6 @@
 <script setup>
 // 品类销售结构环形图（追加开发新增）。
-// 数据全部来自后端 /reports/category-sales（categoryName / quantity / salesAmount），
+// 数据全部来自后端 /reports/category-sales（categoryName / quantity / originalSalesAmount），
 // 销量和金额原样使用后端返回值，前端不重新计算品类排名或统计结果。
 //
 // 图表生命周期规则与 DailyRevenueChart 完全一致（docs/前端最终收尾文档第 9.1 节）：
@@ -13,7 +13,7 @@ import * as echarts from 'echarts'
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 
 const props = defineProps({
-  // 后端品类销售数组：[{ categoryId, categoryName, quantity, salesAmount }]
+  // 后端品类销售数组：[{ categoryId, categoryName, quantity, originalSalesAmount }]
   items: {
     type: Array,
     default: () => [],
@@ -50,7 +50,7 @@ function buildOption(items, mode) {
         return [
           `${params.name}`,
           `销量：${params.data.quantity}`,
-          `原价销售额：￥${Number(params.data.salesAmount).toFixed(2)}`,
+          `原价销售额：￥${Number(params.data.originalSalesAmount).toFixed(2)}`,
           `${byQuantity ? '销量占比' : '销售额占比'}：${params.percent}%`,
         ].join('<br/>')
       },
@@ -77,9 +77,9 @@ function buildOption(items, mode) {
         // data 项同时携带数量和金额，tooltip 取用；value 决定扇区大小
         data: items.map((item) => ({
           name: item.categoryName,
-          value: byQuantity ? item.quantity : item.salesAmount,
+          value: byQuantity ? item.quantity : item.originalSalesAmount,
           quantity: item.quantity,
-          salesAmount: item.salesAmount,
+          originalSalesAmount: item.originalSalesAmount,
         })),
       },
     ],
