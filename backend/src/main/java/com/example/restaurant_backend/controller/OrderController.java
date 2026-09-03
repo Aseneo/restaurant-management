@@ -5,9 +5,12 @@ import com.example.restaurant_backend.dto.CheckoutRequest;
 import com.example.restaurant_backend.dto.OpenOrderRequest;
 import com.example.restaurant_backend.dto.OrderItemRequest;
 import com.example.restaurant_backend.dto.OrderResponse;
+import com.example.restaurant_backend.dto.OrderSummaryResponse;
 import com.example.restaurant_backend.dto.VoidOrderRequest;
+import com.example.restaurant_backend.entity.OrderStatus;
 import com.example.restaurant_backend.service.OrderService;
 import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -17,6 +20,9 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.time.LocalDate;
+import java.util.List;
 
 /**
  * 订单接口：开台、订单查询、订单明细、结账与作废入口。
@@ -45,6 +51,23 @@ public class OrderController {
     @PostMapping("/open")
     public ApiResponse<OrderResponse> openOrder(@Valid @RequestBody OpenOrderRequest request) {
         return ApiResponse.success(orderService.openOrder(request));
+    }
+
+    /**
+     * GET /api/v1/orders
+     * 历史订单条件查询（第4天文档 §4.2）：orderNo 模糊匹配、status/tableId 精确匹配、
+     * startDate/endDate 按 openedAt 自然日筛选（包含首尾），结果按 openedAt 倒序，不分页。
+     * 所有参数可省略；date 格式非法时由 Spring 转成 400。
+     * 说明：无路径 GET 只匹配 /api/v1/orders 本身，与 /open、/{id} 子路径不冲突。
+     */
+    @GetMapping
+    public ApiResponse<List<OrderSummaryResponse>> listOrders(
+            @RequestParam(required = false) String orderNo,
+            @RequestParam(required = false) OrderStatus status,
+            @RequestParam(required = false) Long tableId,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate startDate,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate endDate) {
+        return ApiResponse.success(orderService.listOrders(orderNo, status, tableId, startDate, endDate));
     }
 
     /**

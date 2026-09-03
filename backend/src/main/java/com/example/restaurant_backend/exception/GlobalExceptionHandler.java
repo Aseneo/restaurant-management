@@ -11,6 +11,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * 全局异常处理器。
@@ -77,6 +78,15 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleDataIntegrity(DataIntegrityViolationException e) {
         log.warn("数据库约束冲突：{}", e.getMessage());
         return errorResponse(HttpStatus.CONFLICT, 409, "数据重复或违反约束");
+    }
+
+    /**
+     * 请求地址没有对应的控制器或静态资源时返回 404。
+     * 必须在通用 Exception 兜底之前单独处理，否则不存在的 URL 会被误报为服务器内部错误。
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNoResource(NoResourceFoundException e) {
+        return errorResponse(HttpStatus.NOT_FOUND, 404, "请求地址不存在");
     }
 
     /**
