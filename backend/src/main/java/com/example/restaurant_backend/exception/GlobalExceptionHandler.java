@@ -11,6 +11,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 /**
  * 全局异常处理器。
@@ -61,6 +62,18 @@ public class GlobalExceptionHandler {
         return errorResponse(HttpStatus.NOT_FOUND, 404, e.getMessage());
     }
 
+    /** 当前会话已失效或对应账号已停用时返回统一 401。 */
+    @ExceptionHandler(UnauthorizedException.class)
+    public ResponseEntity<ApiResponse<Void>> handleUnauthorized(UnauthorizedException e) {
+        return errorResponse(HttpStatus.UNAUTHORIZED, 401, e.getMessage());
+    }
+
+    /** 违反账号唯一性、最后管理员保护等业务约束时返回统一 409。 */
+    @ExceptionHandler(BusinessConflictException.class)
+    public ResponseEntity<ApiResponse<Void>> handleConflict(BusinessConflictException e) {
+        return errorResponse(HttpStatus.CONFLICT, 409, e.getMessage());
+    }
+
     /**
      * 业务规则冲突（如同一分类下重名菜品）。
      * 不是数据库异常，而是 Service 层的主动校验失败，返回清楚的中文提示。
@@ -77,6 +90,15 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleDataIntegrity(DataIntegrityViolationException e) {
         log.warn("数据库约束冲突：{}", e.getMessage());
         return errorResponse(HttpStatus.CONFLICT, 409, "数据重复或违反约束");
+    }
+
+    /**
+     * 请求地址没有对应的控制器或静态资源时返回 404。
+     * 必须在通用 Exception 兜底之前单独处理，否则不存在的 URL 会被误报为服务器内部错误。
+     */
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiResponse<Void>> handleNoResource(NoResourceFoundException e) {
+        return errorResponse(HttpStatus.NOT_FOUND, 404, "请求地址不存在");
     }
 
     /**

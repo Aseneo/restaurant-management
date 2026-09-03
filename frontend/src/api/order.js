@@ -15,6 +15,19 @@ export function openOrder(tableId) {
 }
 
 /**
+ * 整单提交下单（追加开发新增，接口合同见 docs/前端追加开发文档第 4、6.5 节）。
+ * 顾客在点餐页确认前购物车只存在前端；点击“提交下单（待支付）”时一次性提交，
+ * 后端创建 OPEN 订单并把餐桌设为就餐中。
+ * 请求体只允许合同字段：tableId 和 items（dishId / quantity / remark），
+ * 绝不发送价格、菜名、小计或总金额——金额由后端按菜品现价重新计算。
+ * @param {object} payload { tableId, items: [{ dishId, quantity, remark }] }
+ * @returns {Promise<object>} 后端创建的完整订单（含 items 和金额，状态 OPEN 待支付）
+ */
+export function submitOrder(payload) {
+  return request('/api/v1/orders/submit', { method: 'POST', body: payload })
+}
+
+/**
  * 查询完整订单（含结账后的支付和入账信息）。
  * @param {number} id 订单 id
  */
@@ -90,4 +103,23 @@ export function voidOrder(orderId, reason) {
     method: 'POST',
     body: { reason },
   })
+}
+
+/**
+ * 历史订单分页查询前的列表查询（第 4 天新增，接口合同见 docs/前端第4天文档第 5.2 节）。
+ * GET /api/v1/orders?orderNo=&status=&tableId=&startDate=&endDate=
+ * 列表项是订单摘要（不含 items/payment/accountEntry），查看完整订单需再用 getOrder(id)。
+ * @param {object} [filters] 全部可选：orderNo 订单号 / status 状态 / tableId 餐桌 id /
+ *   startDate、endDate 开台日期范围（yyyy-MM-dd 字符串）
+ */
+export function listOrders(filters = {}) {
+  const params = new URLSearchParams()
+  if (filters.orderNo) params.append('orderNo', filters.orderNo)
+  if (filters.status) params.append('status', filters.status)
+  if (filters.tableId) params.append('tableId', filters.tableId)
+  if (filters.startDate) params.append('startDate', filters.startDate)
+  if (filters.endDate) params.append('endDate', filters.endDate)
+
+  const query = params.toString()
+  return request(query ? `/api/v1/orders?${query}` : '/api/v1/orders')
 }

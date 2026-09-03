@@ -24,4 +24,11 @@ public interface SalesOrderItemRepository extends JpaRepository<SalesOrderItem, 
      * 保证一张订单里同一道菜只有一行（历史遗留脏数据除外，调用方取第一条并做防御）。
      */
     List<SalesOrderItem> findByOrderIdAndDishId(Long orderId, Long dishId);
+
+    /**
+     * 按订单 ID 集合批量查询明细。
+     * 用途（热销菜品报表）：先限定日期范围内 PAID 订单 ID，再用一次查询取出这些订单的明细，
+     * 绝不直接全表统计——否则 OPEN/VOIDED 等未结账订单的菜也会混进热销榜（常见错误 §12）。
+     */
+    List<SalesOrderItem> findByOrderIdIn(List<Long> orderIds);
 }

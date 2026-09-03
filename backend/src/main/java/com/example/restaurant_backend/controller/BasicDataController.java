@@ -3,7 +3,6 @@ package com.example.restaurant_backend.controller;
 import com.example.restaurant_backend.common.ApiResponse;
 import com.example.restaurant_backend.dto.DishRequest;
 import com.example.restaurant_backend.dto.DishResponse;
-import com.example.restaurant_backend.entity.DiningTable;
 import com.example.restaurant_backend.entity.DishCategory;
 import com.example.restaurant_backend.entity.DishStatus;
 import com.example.restaurant_backend.service.BasicDataService;
@@ -73,11 +72,14 @@ public class BasicDataController {
     }
 
     /**
-     * GET /api/v1/tables
-     * 查询全部餐桌，按桌号升序返回。
+     * DELETE /api/v1/dishes/{id}
+     * 删除菜品：菜品不存在返回 404；删除后该菜品不再出现在菜品查询与收银菜单中。
+     * 历史订单明细保存的是下单时的菜名/单价快照，删除菜品不会影响已有订单。
+     * 成功响应的 data 为 null，但保持统一响应结构（code/message/data）。
      */
-    @GetMapping("/tables")
-    public ApiResponse<List<DiningTable>> listTables() {
-        return ApiResponse.success(basicDataService.listTables());
+    @DeleteMapping("/dishes/{id}")
+    public ApiResponse<Void> deleteDish(@PathVariable Long id) {
+        basicDataService.deleteDish(id);
+        return ApiResponse.success(null);
     }
 }
